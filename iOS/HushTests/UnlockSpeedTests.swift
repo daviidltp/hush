@@ -17,7 +17,7 @@ final class UnlockSpeedTests: XCTestCase {
     }
 
     /// Base con AES-KDF de 1 millón de pasadas (como la demo). Antes: 5 s en el simulador.
-    /// `TEST_RUNNER_HUSH_AES_DB=~/Desktop/demo-boveda/Demo.kdbx TEST_RUNNER_HUSH_AES_DB_PASSWORD=… xcodebuild test …`
+    /// `TEST_RUNNER_HUSH_AES_DB=/Volumes/SSD/Proyectos/Hush-demo-boveda/Demo.kdbx TEST_RUNNER_HUSH_AES_DB_PASSWORD=… xcodebuild test …`
     func testAESKDFOpensQuickly() throws {
         let environment = ProcessInfo.processInfo.environment
         guard let path = environment["HUSH_AES_DB"], let password = environment["HUSH_AES_DB_PASSWORD"] else {
