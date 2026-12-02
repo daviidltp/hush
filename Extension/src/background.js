@@ -86,7 +86,7 @@ async function fillTab(tab, entry, explicit) {
     return { error: "no-page" };
   }
   const reply = await call("fill", { uuid: entry.uuid, vault: entry.vault, url: tab.url, explicit });
-  if (reply.error) return reply;
+  if (reply.error || reply.locked) return reply;
   const now = await api.tabs.get(tab.id).catch(() => null);
   if (!now?.url || new URL(now.url).origin !== origin) return { error: "no-page" };
   try {
@@ -167,6 +167,14 @@ async function handle(message, sender) {
     }
     case "search":
       return call("search", { query: message.query });
+    case "all":
+      return call("all");
+    // Solo la ventanita: ver la contraseña al pulsar el ojo y el generador.
+    case "reveal":
+      return call("reveal", { uuid: message.entry.uuid, vault: message.entry.vault });
+    case "generate":
+    case "copy-generated":
+      return call(message.type);
     case "fill": {
       const tab = await activeTab();
       if (!tab) return { error: "no-page" };
@@ -174,7 +182,7 @@ async function handle(message, sender) {
     }
     case "copy": {
       const tab = await activeTab();
-      return call("copy", { uuid: message.entry.uuid, vault: message.entry.vault, field: message.field, url: tab?.url ?? "", explicit: true });
+      return call("copy", { uuid: message.entry.uuid, vault: message.entry.vault, field: message.field, name: message.name, url: tab?.url ?? "", explicit: true });
     }
     default:
       return { error: "bad-request" };

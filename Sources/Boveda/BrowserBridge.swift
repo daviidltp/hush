@@ -30,6 +30,8 @@ final class BrowserBridge {
     private var listener: Int32 = -1
     private var acceptSource: DispatchSourceRead?
     private var pairing: Set<String> = []
+    /// Última contraseña del generador de la ventanita: «Copiar» copia esta, no cualquier texto que mande la extensión.
+    private var lastGenerated: String?
 
     // MARK: Arranque
 
@@ -246,6 +248,8 @@ final class BrowserBridge {
         case "list":
             let page = message["url"] as? String ?? ""
             return ["entries": entries(in: model) { vault, entry in BrowserMatch.matches(page: page, entry: entry, resolve: { vault.resolve($0) }) }]
+        case "all":
+            return ["entries": entries(in: model) { _, _ in true }]
         case "search":
             let terms = (message["query"] as? String ?? "").lowercased().split(separator: " ").map(String.init)
             guard !terms.isEmpty else { return ["entries": []] }
@@ -253,6 +257,19 @@ final class BrowserBridge {
                 let text = [entry.title, entry.userName, entry.url].joined(separator: " ").lowercased()
                 return terms.allSatisfy(text.contains)
             }.prefix(40))]
+        case "generate":
+            let password = PasswordGenerator.generate(Preferences.generator)
+            lastGenerated = password
+            return ["password": password]
+        case "copy-generated":
+            guard let password = lastGenerated else { return ["error": "not-found"] }
+            Clipboard.copy(password, clearAfter: Preferences.clipboardSeconds)
+            return ["ok": true]
+        case "reveal":
+            // Solo la ventanita (background.js no lo acepta de las webs) y solo al pulsar el ojo.
+            guard let (vault, entry) = locate(message, in: model) else { return ["error": "not-found"] }
+            model.noteActivity()
+            return ["password": vault.resolve(entry.string(FieldKey.password))]
         case "fill", "copy":
             guard let found = locate(message, in: model) else { return ["error": "not-found"] }
             let (vault, entry) = found
@@ -274,6 +291,10 @@ final class BrowserBridge {
                 case "totp":
                     guard let totp = TOTP.from(entry) else { return ["error": "no-totp"] }
                     Clipboard.copy(totp.code(), clearAfter: Preferences.clipboardSeconds)
+                // Campos personalizados (los mismos que enseña la ficha de la cuenta en Hush).
+                case "custom":
+                    guard let name = message["name"] as? String, entry.customFields.contains(where: { $0.key == name }) else { return ["error": "not-found"] }
+                    Clipboard.copy(vault.resolve(entry.string(name)), clearAfter: Preferences.clipboardSeconds)
                 default: Clipboard.copy(password, clearAfter: Preferences.clipboardSeconds)
                 }
                 return ["ok": true]
@@ -310,12 +331,13 @@ final class BrowserBridge {
         let recent = AppModel.recentEntryKeys
         var found: [(rank: Int, title: String, item: [String: Any])] = []
         for vault in model.openVaults {
-            for entry in vault.root.allEntries(excluding: vault.excludedFromBrowsing) where entry.kind == .login && include(vault, entry) {
+            for (entry, folder) in Self.entriesWithFolder(vault.root, excluding: vault.excludedFromBrowsing) where entry.kind == .login && include(vault, entry) {
                 let rank = recent.firstIndex(of: AppModel.recentKey(entry.uuid, in: vault.url)) ?? Int.max
                 found.append((rank, entry.title, [
                     "uuid": entry.uuid.uuidString, "vault": vault.url.path, "vaultName": vault.name,
                     "title": entry.title.isEmpty ? L("Sin título") : entry.title, "user": vault.resolve(entry.userName),
-                    "url": vault.resolve(entry.url), "totp": TOTP.from(entry) != nil,
+                    "url": vault.resolve(entry.url), "totp": TOTP.from(entry) != nil, "folder": folder,
+                    "fields": entry.customFields.map(\.key),
                 ]))
             }
         }
@@ -323,6 +345,14 @@ final class BrowserBridge {
         return found.sorted { a, b in
             a.rank != b.rank ? a.rank < b.rank : a.title.localizedStandardCompare(b.title) == .orderedAscending
         }.map(\.item)
+    }
+
+    /// Como `allEntries`, con la carpeta de cada entrada («Correo/Trabajo»; vacía en la raíz).
+    private static func entriesWithFolder(_ group: KDBX.Group, excluding excluded: Set<UUID>, path: [String] = []) -> [(KDBX.Entry, String)] {
+        guard !excluded.contains(group.uuid) else { return [] }
+        let folder = path.joined(separator: "/")
+        return group.entries.map { ($0, folder) }
+            + group.groups.flatMap { entriesWithFolder($0, excluding: excluded, path: path + [$0.displayName]) }
     }
 
     private func locate(_ message: [String: Any], in model: AppModel) -> (Vault, KDBX.Entry)? {
