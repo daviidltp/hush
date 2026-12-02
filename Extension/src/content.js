@@ -108,13 +108,17 @@
   let locked = false;
   let highlighted = -1;
 
-  async function loadEntries() {
+  let loading = null; // petición en curso: el foco y el clic del mismo gesto comparten la misma
+  function loadEntries() {
     // Si Hush estaba bloqueada se vuelve a preguntar siempre: puede que ya la hayas desbloqueado.
-    if (entries && !locked) return;
-    const reply = await api.runtime.sendMessage({ type: "list" }).catch(() => ({ error: "offline" }));
-    locked = !!reply.locked;
-    entries = reply.entries || [];
-    if (reply.error) entries = null; // sin emparejar o sin Hush: se vuelve a intentar en otro foco
+    if (entries && !locked) return Promise.resolve();
+    loading ??= (async () => {
+      const reply = await api.runtime.sendMessage({ type: "list" }).catch(() => ({ error: "offline" }));
+      locked = !!reply.locked;
+      entries = reply.entries || [];
+      if (reply.error) entries = null; // sin emparejar o sin Hush: se vuelve a intentar en otro foco
+    })().finally(() => { loading = null; });
+    return loading;
   }
 
   function ensureHost() {
@@ -289,10 +293,19 @@
     badgeHost.style.top = `${rect.top + (rect.height - size) / 2}px`;
   }
 
+  /// Campo con el foco, también dentro de un Shadow DOM abierto.
+  function focusedInput() {
+    let el = document.activeElement;
+    while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+    return el instanceof HTMLInputElement ? el : null;
+  }
+
   async function showBadge(field) {
     const target = badgeTarget(field);
     if (!target) return;
     await loadEntries();
+    // La app puede tardar en contestar: si mientras tanto has cambiado de campo, aquí ya no va.
+    if (focusedInput() !== field) return;
     // Solo si hay algo que ofrecer: cuentas de esta web o Hush bloqueada.
     if (!entries || (!locked && entries.length === 0)) return;
     ensureBadge();
@@ -315,6 +328,17 @@
       hide();
       hideBadge();
     }
+  }, true);
+
+  // Si la web dio el foco al campo antes de que cargara Hush, no habrá «focusin»: se mira al arrancar y,
+  // si aun así no hay icono, al pulsar el campo que ya tiene el foco.
+  const badgeShownFor = (field) => badgeHost?.style.display === "block" && badgeField === badgeTarget(field);
+  function offerIfFocused(field) {
+    if (field && field === focusedInput() && isLoginField(field) && !badgeShownFor(field)) showBadge(field);
+  }
+  offerIfFocused(focusedInput());
+  document.addEventListener("click", (event) => {
+    if (event.isTrusted) offerIfFocused(event.composedPath()[0]);
   }, true);
 
   document.addEventListener("keydown", (event) => {
