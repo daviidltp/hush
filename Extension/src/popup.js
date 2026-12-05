@@ -67,6 +67,7 @@ async function fill(entry) {
   const reply = await send({ type: "fill", entry });
   if (reply.locked) return say("Hush está bloqueada", true);
   if (reply.error === "no-page") return say("En esta página no se puede rellenar", true);
+  if (reply.error === "disabled") return say("Hush está desactivado en esta web", true);
   if (reply.error === "insecure-page") return say("Esta página no es segura (http)", true);
   if (reply.error) return say("No se ha podido rellenar", true);
   window.close();
@@ -299,12 +300,13 @@ async function showVault() {
   }
 
   function drawHome() {
-    const off = vault.site?.disabled;
-    draw([
-      { key: "here", title: "Sugerencias de autocompletado", entries: vault.here, suggested: true, pick: !off,
-        hint: "No tienes cuentas de esta web. Guárdala al entrar o búscala arriba." },
-      { key: "all", title: "Todos los elementos", entries: vault.all, hint: "Aún no tienes cuentas en Hush." },
-    ]);
+    // Desactivado en esta web: sin sugerencias ni «Rellenar»; las cuentas se pueden seguir copiando.
+    const groups = [{ key: "all", title: "Todos los elementos", entries: vault.all, hint: "Aún no tienes cuentas en Hush." }];
+    if (!vault.site?.disabled) {
+      groups.unshift({ key: "here", title: "Sugerencias de autocompletado", entries: vault.here, suggested: true, pick: true,
+        hint: "No tienes cuentas de esta web. Guárdala al entrar o búscala arriba." });
+    }
+    draw(groups);
     if (vault.site) content.prepend(siteSwitch(vault.site));
   }
 

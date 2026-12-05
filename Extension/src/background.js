@@ -112,7 +112,8 @@ async function handle(message, sender) {
     const url = sender.url || sender.tab.url;
     // En las webs desactivadas (Ajustes → Navegadores en Hush) la página no recibe nada: ni cuentas, ni relleno,
     // ni guardar, ni claves de acceso (page.js vuelve a las del Mac o del navegador).
-    if (await disabledOn(url)) {
+    // También en los marcos incrustados de una web desactivada.
+    if ((await disabledOn(url)) || (sender.tab?.url && sender.tab.url !== url && (await disabledOn(sender.tab.url)))) {
       if (message.type === "list") return { entries: [] };
       if (message.type === "save-enabled") return { enabled: false };
       return { error: "disabled" };
@@ -176,7 +177,6 @@ async function handle(message, sender) {
       const tab = await activeTab();
       if (!tab?.url || !/^https?:/.test(tab.url)) return { error: "no-page" };
       const reply = await call("site-disable", { url: tab.url, disabled: message.disabled === true });
-      disabledCache.clear();
       offerCache.clear();
       return reply;
     }
@@ -199,6 +199,7 @@ async function handle(message, sender) {
     case "fill": {
       const tab = await activeTab();
       if (!tab) return { error: "no-page" };
+      if (await disabledOn(tab.url)) return { error: "disabled" };
       return fillTab(tab, message.entry, true);
     }
     case "copy": {
@@ -318,19 +319,11 @@ async function offersToSave(url) {
   return enabled;
 }
 
-// ¿Está Hush desactivado en esta web? Lo decide Hush (Ajustes → Navegadores); aquí solo se recuerda unos segundos.
-// Si Hush no contesta o es una versión que no lo conoce, no está desactivado.
-const disabledCache = new Map(); // host → { disabled, until }
-
+// ¿Está Hush desactivado en esta web? Lo decide Hush (Ajustes → Navegadores) y se pregunta cada vez, así un cambio
+// se nota al recargar. Si Hush no contesta o es una versión que no lo conoce, no está desactivado.
 async function disabledOn(url) {
-  const host = hostKey(url);
-  if (!host || !/^https?:/.test(url)) return false;
-  const cached = disabledCache.get(host);
-  if (cached && cached.until > Date.now()) return cached.disabled;
-  const reply = await call("site-settings", { url });
-  const disabled = reply.disabled === true;
-  if (!reply.error) disabledCache.set(host, { disabled, until: Date.now() + SETTINGS_TTL });
-  return disabled;
+  if (!hostKey(url) || !/^https?:/.test(url)) return false;
+  return (await call("site-settings", { url })).disabled === true;
 }
 
 // Versiones anteriores guardaban «No preguntar» en la extensión; ahora vive en Hush.
