@@ -235,6 +235,8 @@ final class BrowserBridge {
         // La extensión solo toca navigator.credentials si este ajuste está activado.
         case "passkey-settings": return ["enabled": Preferences.passkeysEnabled]
         case "save-never": return neverSave(message)
+        case "site-settings": return siteSettings(message)
+        case "site-disable": return setSiteDisabled(message)
         case "save-check": return saveCheck(message, model: model)
         case "save-unlock": return await unlockForSave(model: model)
         case "save-login": return await saveLogin(message, model: model)

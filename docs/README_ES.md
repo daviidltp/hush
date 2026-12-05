@@ -48,6 +48,8 @@ Hush copia la extensión en `~/Library/Application Support/Hush/Extension` y reg
 - **Chrome y derivados:** carga la carpeta `chromium` como extensión sin empaquetar (modo desarrollador).
 - **Firefox y Zen:** instala `Hush.xpi` desde *Complementos → Instalar complemento desde archivo*. Como aún no está firmada por Mozilla, hay que poner `xpinstall.signatures.required` en `false` (Zen, Firefox Developer Edition o Nightly).
 
+Si en alguna web usas otro gestor de contraseñas, pulsa **Desactivar en esta web** en la extensión (o añádela en **Ajustes → Navegadores**): ahí Hush no sugiere, no rellena ni ofrece guardar.
+
 La extensión todavía no está en las tiendas de Chrome ni de Firefox. Hasta entonces, cualquier programa con tu usuario podría modificar sus archivos: tenlo en cuenta.
 
 ## Seguridad

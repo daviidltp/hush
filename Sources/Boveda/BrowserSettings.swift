@@ -8,6 +8,8 @@ struct BrowserSettings: View {
     @State private var passkeys = Preferences.passkeysEnabled
     @State private var offerToSave = Preferences.offerToSaveLogins
     @State private var neverSites = Preferences.neverSaveSites
+    @State private var disabledSites = Preferences.disabledSites
+    @State private var newDisabledSite = ""
 
     var body: some View {
         Form {
@@ -70,6 +72,32 @@ struct BrowserSettings: View {
             }
             .disabled(!offerToSave)
 
+            Section {
+                ForEach(disabledSites, id: \.self) { site in
+                    HStack {
+                        Text(site)
+                        Spacer()
+                        Button("Quitar") {
+                            Preferences.disabledSites.removeAll { $0 == site }
+                            disabledSites = Preferences.disabledSites
+                        }
+                        .help(L("Volver a usar Hush en \(site)"))
+                    }
+                }
+                HStack {
+                    TextField("", text: $newDisabledSite, prompt: Text(verbatim: "ejemplo.com"))
+                        .labelsHidden()
+                        .onSubmit(addDisabledSite)
+                    Button("Añadir", action: addDisabledSite)
+                        .disabled(siteKey(newDisabledSite) == nil)
+                }
+            } header: {
+                Text("Hush desactivado en estas webs")
+            } footer: {
+                Text("En estas webs la extensión no hace nada en la página: ni sugiere cuentas, ni rellena, ni ofrece guardar. Útil si ahí usas otro gestor de contraseñas. También puedes desactivarla desde la extensión, en la web abierta. El cambio se nota al recargar la web.")
+                    .font(.ui(11)).foregroundStyle(Theme.textTertiary)
+            }
+
             Section("Navegadores conectados") {
                 if paired.isEmpty {
                     Text("Ninguno todavía.").foregroundStyle(Theme.textSecondary)
@@ -93,11 +121,30 @@ struct BrowserSettings: View {
         .onAppear {
             paired = BrowserBridge.paired
             neverSites = Preferences.neverSaveSites
+            disabledSites = Preferences.disabledSites
+        }
+        .onReceive(NotificationCenter.default.publisher(for: BrowserBridge.disabledSitesChanged)) { _ in
+            disabledSites = Preferences.disabledSites
         }
         // La extensión puede añadir webs con la ventana de Ajustes abierta.
         .onReceive(NotificationCenter.default.publisher(for: BrowserBridge.neverSaveChanged)) { _ in
             neverSites = Preferences.neverSaveSites
         }
+    }
+
+    /// Dominio registrable de lo que escribes («www.superwall.com», «https://app.revenuecat.com/…» o «superwall.com»).
+    private func siteKey(_ text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !trimmed.isEmpty, !trimmed.contains(" ") else { return nil }
+        let site = SaveLogin.siteKey(for: trimmed.contains("://") ? trimmed : "https://\(trimmed)")
+        return site?.contains(".") == true ? site : nil
+    }
+
+    private func addDisabledSite() {
+        guard let site = siteKey(newDisabledSite) else { return }
+        Preferences.disabledSites = SaveLogin.adding(site, to: Preferences.disabledSites)
+        disabledSites = Preferences.disabledSites
+        newDisabledSite = ""
     }
 
     private func step<Accessory: View>(_ number: String, _ text: String, @ViewBuilder accessory: () -> Accessory) -> some View {
