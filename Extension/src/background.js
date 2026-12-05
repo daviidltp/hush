@@ -119,6 +119,9 @@ async function handle(message, sender) {
       return { error: "disabled" };
     }
     switch (message.type) {
+      // Para saber si la web está desactivada (contesta «disabled» arriba).
+      case "site-check":
+        return { ok: true };
       case "list":
         return call("list", { url });
       case "fill":
