@@ -169,6 +169,13 @@ struct Preferences {
         set { defaults.set(newValue, forKey: "neverSaveSites") }
     }
 
+    /// Webs (dominio registrable) en las que la extensión no hace nada en la página: ni icono en los campos,
+    /// ni ⇧⌘L, ni ofrecer guardar, ni claves de acceso. Sirve para dejar esas webs a otro gestor de contraseñas.
+    static var disabledSites: [String] {
+        get { defaults.stringArray(forKey: "disabledSites") ?? [] }
+        set { defaults.set(newValue, forKey: "disabledSites") }
+    }
+
     /// Avisar de webs que permiten 2FA (lista pública de 2fa.directory).
     static var check2FA: Bool {
         get { defaults.object(forKey: "check2FA") as? Bool ?? true }

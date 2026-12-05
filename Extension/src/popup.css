@@ -85,6 +85,13 @@ button:focus-visible { outline: 2px solid var(--border-strong); outline-offset: 
 .section.closed .chevron { transform: rotate(180deg); }
 .section.static { cursor: default; }
 
+.site { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 0 4px; color: var(--text-3); font-size: 12px; }
+.site span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.site.off span { color: var(--text-2); }
+.link { all: unset; flex: none; color: var(--text-2); font-size: 12px; cursor: pointer; border-radius: 6px; padding: 2px 4px; }
+.link:hover { color: var(--text); text-decoration: underline; }
+.link:disabled { opacity: 0.5; cursor: default; }
+
 .hint { padding: 2px 4px 4px; color: var(--text-3); font-size: 12px; line-height: 1.4; }
 
 .list { display: flex; flex-direction: column; gap: 2px; }

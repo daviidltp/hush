@@ -24,7 +24,28 @@ extension BrowserBridge {
     /// La extensión lo pregunta antes de capturar nada: si es que no, la contraseña ni sale de la página.
     static func offersToSave(on page: String) -> Bool {
         guard Preferences.offerToSaveLogins, let site = SaveLogin.siteKey(for: page) else { return false }
-        return !Preferences.neverSaveSites.contains(site)
+        return !Preferences.neverSaveSites.contains(site) && !Preferences.disabledSites.contains(site)
+    }
+
+    /// Se avisa a Ajustes → Navegadores cuando la extensión activa o desactiva Hush en una web.
+    static let disabledSitesChanged = Notification.Name("HushDisabledSitesChanged")
+
+    /// ¿Está Hush desactivado en esta web? La extensión lo pregunta antes de hacer nada en la página.
+    func siteSettings(_ message: [String: Any]) -> [String: Any] {
+        guard let site = SaveLogin.siteKey(for: message["url"] as? String ?? "") else { return ["disabled": false] }
+        return ["disabled": Preferences.disabledSites.contains(site), "site": site]
+    }
+
+    /// «Desactivar en esta web» (o volver a activarla) desde la ventanita de la extensión, por dominio registrable.
+    func setSiteDisabled(_ message: [String: Any]) -> [String: Any] {
+        guard let site = SaveLogin.siteKey(for: message["url"] as? String ?? ""), let disabled = message["disabled"] as? Bool else {
+            return ["error": "bad-request"]
+        }
+        Preferences.disabledSites = disabled
+            ? SaveLogin.adding(site, to: Preferences.disabledSites)
+            : Preferences.disabledSites.filter { $0 != site }
+        NotificationCenter.default.post(name: Self.disabledSitesChanged, object: nil)
+        return ["ok": true, "disabled": disabled, "site": site]
     }
 
     func saveSettings(_ message: [String: Any]) -> [String: Any] {

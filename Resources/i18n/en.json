@@ -631,5 +631,8 @@
   "⌘ clic para añadir o quitar · ⇧ clic para elegir un rango": "⌘-click to add or remove · ⇧-click to select a range",
   "⌘%lld": "⌘%lld",
   "⌘F o F3": "⌘F or F3",
-  "⌫ o ⌘⌫": "⌫ or ⌘⌫"
+  "⌫ o ⌘⌫": "⌫ or ⌘⌫",
+  "Hush desactivado en estas webs": "Hush turned off on these websites",
+  "Volver a usar Hush en %@": "Use Hush again on %@",
+  "En estas webs la extensión no hace nada en la página: ni sugiere cuentas, ni rellena, ni ofrece guardar. Útil si ahí usas otro gestor de contraseñas. También puedes desactivarla desde la extensión, en la web abierta. El cambio se nota al recargar la web.": "On these websites the extension does nothing on the page: no suggestions, no autofill, no offer to save. Useful if you use another password manager there. You can also turn it off from the extension on the open website. The change applies when you reload the page."
 }

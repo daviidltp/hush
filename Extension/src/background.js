@@ -110,7 +110,18 @@ async function handle(message, sender) {
   if (fromPage) {
     // La página solo puede pedir lo de su propia web; la dirección la pone el navegador, no la página.
     const url = sender.url || sender.tab.url;
+    // En las webs desactivadas (Ajustes → Navegadores en Hush) la página no recibe nada: ni cuentas, ni relleno,
+    // ni guardar, ni claves de acceso (page.js vuelve a las del Mac o del navegador).
+    // También en los marcos incrustados de una web desactivada.
+    if ((await disabledOn(url)) || (sender.tab?.url && sender.tab.url !== url && (await disabledOn(sender.tab.url)))) {
+      if (message.type === "list") return { entries: [] };
+      if (message.type === "save-enabled") return { enabled: false };
+      return { error: "disabled" };
+    }
     switch (message.type) {
+      // Para saber si la web está desactivada (contesta «disabled» arriba).
+      case "site-check":
+        return { ok: true };
       case "list":
         return call("list", { url });
       case "fill":
@@ -159,6 +170,19 @@ async function handle(message, sender) {
     }
     case "pair":
       return call("pair", {}, 120000);
+    // «Desactivar en esta web»: siempre la pestaña activa.
+    case "site": {
+      const tab = await activeTab();
+      if (!tab?.url || !/^https?:/.test(tab.url)) return { site: null };
+      return call("site-settings", { url: tab.url });
+    }
+    case "site-disable": {
+      const tab = await activeTab();
+      if (!tab?.url || !/^https?:/.test(tab.url)) return { error: "no-page" };
+      const reply = await call("site-disable", { url: tab.url, disabled: message.disabled === true });
+      offerCache.clear();
+      return reply;
+    }
     case "unlock":
       return call("unlock");
     case "list": {
@@ -178,6 +202,7 @@ async function handle(message, sender) {
     case "fill": {
       const tab = await activeTab();
       if (!tab) return { error: "no-page" };
+      if (await disabledOn(tab.url)) return { error: "disabled" };
       return fillTab(tab, message.entry, true);
     }
     case "copy": {
@@ -192,6 +217,7 @@ async function handle(message, sender) {
 // ⇧⌘L: rellena con la entrada de esta web que usaste la última vez.
 async function autofill(tab) {
   if (!tab?.url) return { error: "no-page" };
+  if (await disabledOn(tab.url)) return { error: "disabled" };
   const reply = await call("list", { url: tab.url });
   if (reply.locked) {
     call("unlock");
@@ -294,6 +320,13 @@ async function offersToSave(url) {
   const enabled = reply.enabled === true;
   if (!reply.error) offerCache.set(host, { enabled, until: Date.now() + SETTINGS_TTL });
   return enabled;
+}
+
+// ¿Está Hush desactivado en esta web? Lo decide Hush (Ajustes → Navegadores) y se pregunta cada vez, así un cambio
+// se nota al recargar. Si Hush no contesta o es una versión que no lo conoce, no está desactivado.
+async function disabledOn(url) {
+  if (!hostKey(url) || !/^https?:/.test(url)) return false;
+  return (await call("site-settings", { url })).disabled === true;
 }
 
 // Versiones anteriores guardaban «No preguntar» en la extensión; ahora vive en Hush.

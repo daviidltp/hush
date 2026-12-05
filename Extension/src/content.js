@@ -389,13 +389,17 @@
     if (event.isTrusted) offerIfFocused(event.composedPath()[0]);
   }, true);
 
+  // En una web desactivada en Hush, ⇧⌘L se deja pasar (puede ser el atajo de otro gestor de contraseñas).
+  let siteOff = false;
+  api.runtime.sendMessage({ type: "site-check" }).then((reply) => { siteOff = reply?.error === "disabled"; }, () => {});
+
   document.addEventListener("keydown", (event) => {
     // Solo teclas de verdad: la página no puede abrir la lista ni elegir una cuenta con eventos inventados.
     if (!event.isTrusted) return;
     // ⇧⌘L (⇧Ctrl+L fuera del Mac): rellenar con la última cuenta de esta web. Si el navegador ya tiene el atajo
     // asignado a Hush, la página ni lo ve; esto cubre cuando no lo asignó.
     const mac = /Mac/i.test(navigator.platform);
-    if (event.key?.toLowerCase() === "l" && event.shiftKey && !event.altKey
+    if (!siteOff && event.key?.toLowerCase() === "l" && event.shiftKey && !event.altKey
         && (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) {
       event.preventDefault();
       event.stopPropagation();

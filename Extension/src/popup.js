@@ -67,6 +67,7 @@ async function fill(entry) {
   const reply = await send({ type: "fill", entry });
   if (reply.locked) return say("Hush está bloqueada", true);
   if (reply.error === "no-page") return say("En esta página no se puede rellenar", true);
+  if (reply.error === "disabled") return say("Hush está desactivado en esta web", true);
   if (reply.error === "insecure-page") return say("Esta página no es segura (http)", true);
   if (reply.error) return say("No se ha podido rellenar", true);
   window.close();
@@ -192,7 +193,7 @@ document.addEventListener("keydown", (event) => {
 // ---------- Lista ----------
 
 // Lo cargado se guarda para volver de la vista de una cuenta sin pedirlo otra vez.
-const vault = { here: null, all: null, query: "", closed: new Set(), scroll: 0 };
+const vault = { here: null, all: null, site: null, query: "", closed: new Set(), scroll: 0 };
 
 async function showVault() {
   selectTab("vault");
@@ -208,9 +209,10 @@ async function showVault() {
   let highlighted = 0;
 
   if (!vault.here) {
-    const [here, all] = await Promise.all([send({ type: "list" }), send({ type: "all" })]);
+    const [here, all, site] = await Promise.all([send({ type: "list" }), send({ type: "all" }), send({ type: "site" })]);
     vault.here = here.entries || [];
     vault.all = all.entries || [];
+    vault.site = site.site ? { name: site.site, disabled: site.disabled === true } : null;
   }
   count.textContent = `${vault.all.length} ${vault.all.length === 1 ? "elemento" : "elementos"}`;
 
@@ -298,11 +300,34 @@ async function showVault() {
   }
 
   function drawHome() {
-    draw([
-      { key: "here", title: "Sugerencias de autocompletado", entries: vault.here, suggested: true, pick: true,
-        hint: "No tienes cuentas de esta web. Guárdala al entrar o búscala arriba." },
-      { key: "all", title: "Todos los elementos", entries: vault.all, hint: "Aún no tienes cuentas en Hush." },
-    ]);
+    // Desactivado en esta web: sin sugerencias ni «Rellenar»; las cuentas se pueden seguir copiando.
+    const groups = [{ key: "all", title: "Todos los elementos", entries: vault.all, hint: "Aún no tienes cuentas en Hush." }];
+    if (!vault.site?.disabled) {
+      groups.unshift({ key: "here", title: "Sugerencias de autocompletado", entries: vault.here, suggested: true, pick: true,
+        hint: "No tienes cuentas de esta web. Guárdala al entrar o búscala arriba." });
+    }
+    draw(groups);
+    if (vault.site) content.prepend(siteSwitch(vault.site));
+  }
+
+  // Hush apagado en esta web: la página no recibe nada (útil para dejarla a otro gestor). La ventanita sigue funcionando.
+  function siteSwitch(site) {
+    const box = el("div", "site" + (site.disabled ? " off" : ""));
+    box.append(el("span", null, site.disabled ? `Hush está desactivado en ${site.name}` : site.name));
+    const button = el("button", "link", site.disabled ? "Activar" : "Desactivar en esta web");
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      const reply = await send({ type: "site-disable", disabled: !site.disabled });
+      if (!reply.ok) {
+        button.disabled = false;
+        return say(reply.error === "bad-request" ? "Actualiza Hush para usar esto" : "No se ha podido cambiar", true);
+      }
+      vault.site = { name: reply.site || site.name, disabled: reply.disabled === true };
+      say(vault.site.disabled ? "Desactivado. Recarga la web" : "Activado. Recarga la web");
+      if (!search.value.trim()) drawHome();
+    });
+    box.append(button);
+    return box;
   }
 
   let searchTimer;
