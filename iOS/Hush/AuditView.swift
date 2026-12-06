@@ -21,14 +21,37 @@ struct AuditScreen: View {
             }
         }
 
+        /// Símbolo relleno, en blanco sobre el círculo de color.
         var symbol: String {
             switch self {
-            case .all: return "exclamationmark.shield"
-            case .pwned: return "exclamationmark.triangle"
-            case .reused: return "square.on.square"
-            case .similar: return "equal.square"
-            case .weak: return "lock.open"
-            case .expired: return "calendar.badge.exclamationmark"
+            case .all: return "exclamationmark.shield.fill"
+            case .pwned: return "exclamationmark.triangle.fill"
+            case .reused: return "square.on.square.fill"
+            case .similar: return "equal"
+            case .weak: return "lock.open.fill"
+            case .expired: return "clock.fill"
+            }
+        }
+
+        var tint: Color {
+            switch self {
+            case .all: return Theme.iconRed
+            case .pwned: return Theme.iconOrange
+            case .reused: return Theme.iconPink
+            case .similar: return Theme.iconPurple
+            case .weak: return Theme.iconRed
+            case .expired: return Theme.iconBlue
+            }
+        }
+
+        var subtitle: String {
+            switch self {
+            case .all: return "Todas las que tienen algún problema"
+            case .pwned: return "Aparecen en filtraciones conocidas"
+            case .reused: return "La misma en varias cuentas"
+            case .similar: return "Casi iguales a otra tuya"
+            case .weak: return "Fáciles de adivinar"
+            case .expired: return "Ya pasó su fecha de caducidad"
             }
         }
 
@@ -48,19 +71,23 @@ struct AuditScreen: View {
         ScrollView {
             VStack(spacing: 12) {
                 if let audit = model.audit {
-                    tile(.pwned, audit: audit, wide: true)
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                        ForEach([Category.reused, .similar, .weak, .expired]) { tile($0, audit: audit, wide: false) }
-                    }
-                    allRow(audit)
-                    breachesRow.padding(.top, 12)
+                    Text("Cambia las contraseñas con problemas para proteger tus cuentas.")
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 4)
+                        .padding(.bottom, 4)
+                    card(.pwned, audit: audit, hero: true)
+                    ForEach([Category.weak, .reused, .similar, .expired]) { card($0, audit: audit, hero: false) }
+                    allRow(audit).padding(.top, 8)
+                    breachesRow
                 } else {
                     ProgressView("Revisando contraseñas…")
                         .frame(maxWidth: .infinity, minHeight: 300)
                 }
             }
             .padding(.horizontal, Theme.gutter)
-            .padding(.top, 8)
+            .padding(.top, 4)
             .padding(.bottom, 120)
         }
         .background(HushBackground())
@@ -69,71 +96,88 @@ struct AuditScreen: View {
         .navigationDestination(for: UUID.self) { EntryDetailView(id: $0) }
     }
 
-    /// Tarjeta con el número de entradas de una categoría. Tocarla abre la lista.
-    private func tile(_ tile: Category, audit: Audit, wide: Bool) -> some View {
-        let count = tile.ids(audit).count
-        let alert = count > 0 && tile == .pwned
-        return NavigationLink(value: tile) {
-            HStack(alignment: wide ? .center : .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: wide ? 4 : 10) {
-                    Image(systemName: tile.symbol)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(alert ? Theme.red : Theme.textSecondary)
-                    if wide {
-                        Text(tile.title).font(.headline).foregroundStyle(Theme.text)
-                        Text(checkingText).font(.footnote).foregroundStyle(Theme.textSecondary)
-                    } else {
-                        Text("\(count)").font(.title2.weight(.bold).monospacedDigit()).foregroundStyle(Theme.text)
-                            .contentTransition(.numericText())
-                        Text(tile.title).font(.subheadline).foregroundStyle(Theme.textSecondary)
+    /// Tarjeta de un apartado: círculo de color con el icono, título, explicación y el número grande.
+    /// La de filtradas va más grande, porque es lo único urgente. Tocarla abre la lista.
+    private func card(_ category: Category, audit: Audit, hero: Bool) -> some View {
+        let count = category.ids(audit).count
+        let subtitle = category == .pwned ? pwnedSubtitle : category.subtitle
+        return NavigationLink(value: category) {
+            VStack(alignment: .leading, spacing: hero ? 14 : 10) {
+                HStack(alignment: .top, spacing: 12) {
+                    CategoryBadge(category: category, size: hero ? 48 : 36)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(category.title)
+                            .font(hero ? .title3.weight(.semibold) : .body.weight(.semibold))
+                            .foregroundStyle(Theme.text)
+                        Text(subtitle)
+                            .font(hero ? .subheadline : .footnote)
+                            .foregroundStyle(Theme.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.textTertiary)
+                        .padding(.top, hero ? 6 : 2)
                 }
-                Spacer(minLength: 0)
-                if wide {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(count)")
-                        .font(.largeTitle.weight(.bold).monospacedDigit())
-                        .foregroundStyle(alert ? Theme.red : Theme.text)
+                        .font(.system(size: hero ? 44 : 30, weight: .bold).monospacedDigit())
+                        .foregroundStyle(Theme.text)
                         .contentTransition(.numericText())
+                    Text(count == 1 ? "contraseña" : "contraseñas")
+                        .font(hero ? .title3.weight(.medium) : .body.weight(.medium))
+                        .foregroundStyle(Theme.textSecondary)
                 }
             }
-            .padding(16)
+            .padding(hero ? 20 : 16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous).fill(Theme.backgroundSubtle))
             .contentShape(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous))
         }
         .buttonStyle(TilePressStyle())
-        .accessibilityLabel("\(tile.title): \(count)")
+        .accessibilityLabel("\(category.title), \(subtitle): \(count)")
     }
 
     private func allRow(_ audit: Audit) -> some View {
         NavigationLink(value: Category.all) {
-            HStack {
-                Text("Ver todas con problemas").foregroundStyle(Theme.text)
+            HStack(spacing: 12) {
+                CategoryBadge(category: .all, size: 32)
+                Text("Ver todas con problemas").font(.body.weight(.medium)).foregroundStyle(Theme.text)
                 Spacer()
-                Text("\(Category.all.ids(audit).count)").monospacedDigit().foregroundStyle(Theme.textSecondary)
+                Text("\(Category.all.ids(audit).count)").monospacedDigit().foregroundStyle(Theme.textTertiary)
                 Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.textTertiary)
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
             .background(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous).fill(Theme.backgroundSubtle))
             .contentShape(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous))
         }
         .buttonStyle(TilePressStyle())
     }
 
-    private var checkingText: String {
-        if !model.checkBreaches { return "Sin comprobar" }
-        return model.pwnedChecking ? "Comprobando…" : "En filtraciones conocidas"
+    private var pwnedSubtitle: String {
+        if !model.checkBreaches { return "Activa la búsqueda en filtraciones para comprobarlas" }
+        return model.pwnedChecking ? "Comprobando…" : Category.pwned.subtitle
     }
 
     @ViewBuilder private var breachesRow: some View {
         @Bindable var model = model
         Card {
             Toggle(isOn: $model.checkBreaches) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Buscar en filtraciones")
-                    Text("Nunca se envía la contraseña.")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.textSecondary)
+                HStack(spacing: 12) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(Theme.iconGreen))
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Buscar en filtraciones").font(.body.weight(.medium))
+                        Text("Nunca se envía la contraseña.")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.textSecondary)
+                    }
                 }
             }
             .tint(Theme.green)
@@ -184,6 +228,21 @@ struct AuditListScreen: View {
         .background(HushBackground())
         .navigationTitle(category == .all ? "Con problemas" : category.title)
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Círculo de color con el icono blanco de un apartado de la auditoría.
+struct CategoryBadge: View {
+    let category: AuditScreen.Category
+    var size: CGFloat = 36
+
+    var body: some View {
+        Image(systemName: category.symbol)
+            .font(.system(size: size * 0.42, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(Circle().fill(category.tint))
+            .accessibilityHidden(true)
     }
 }
 

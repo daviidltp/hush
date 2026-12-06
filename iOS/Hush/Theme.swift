@@ -1,24 +1,24 @@
 import SwiftUI
 import UIKit
 
-/// Tokens de diseño del iPhone: la línea del Mac (`Sources/Boveda/Theme.swift`, monocromo y muy redondeado)
-/// con la paleta oscura de Budky móvil (fondo negro, superficie #121212, sobre-superficie #2A2A2A), que da
-/// más contraste entre el fondo y las tarjetas en una pantalla de móvil.
+/// Tokens de diseño del iPhone: la línea del Mac (`Sources/Boveda/Theme.swift`, monocromo y muy redondeado).
+/// En claro, los grises fríos del Mac con tarjetas blancas sobre fondo gris; en oscuro, la paleta de Budky móvil
+/// (fondo negro, superficie #121212, sobre-superficie #2A2A2A), que da más contraste en una pantalla de móvil.
 enum Theme {
     // Fondos
-    static let background = dynamic(light: 0xF2F2F2, dark: 0x000000)
+    static let background = dynamic(light: 0xF2F3F6, dark: 0x000000)
     static let backgroundSubtle = dynamic(light: 0xFFFFFF, dark: 0x121212)
-    static let fill = dynamic(light: 0xE9E9E9, dark: 0x2A2A2A)
-    static let selected = dynamic(light: 0xE4E4E4, dark: 0x1C1C1C)
+    static let fill = dynamic(light: 0xEBEDF0, dark: 0x2A2A2A)
+    static let selected = dynamic(light: 0xE6E8EC, dark: 0x1C1C1C)
     static let field = dynamic(light: 0xFFFFFF, dark: 0x121212)
-    static let sheet = dynamic(light: 0xF2F2F2, dark: 0x000000)
+    static let sheet = dynamic(light: 0xF2F3F6, dark: 0x000000)
     // Bordes
-    static let border = dynamic(light: 0xECECEC, dark: 0x181818)
-    static let borderStrong = dynamic(light: 0xD4D4D4, dark: 0x383838)
+    static let border = dynamic(light: 0xE6E8EC, dark: 0x181818)
+    static let borderStrong = dynamic(light: 0xD3D6DC, dark: 0x383838)
     // Texto
-    static let text = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
-    static let textSecondary = dynamic(light: 0x595959, dark: 0xBBBBBB)
-    static let textTertiary = dynamic(light: 0x6D6D6D, dark: 0x888888)
+    static let text = dynamic(light: 0x16181D, dark: 0xFFFFFF)
+    static let textSecondary = dynamic(light: 0x5B606B, dark: 0xBBBBBB)
+    static let textTertiary = dynamic(light: 0x676C77, dark: 0x888888)
     // Botón principal (negro en claro, blanco en oscuro)
     static let primary = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
     static let onPrimary = dynamic(light: 0xFFFFFF, dark: 0x000000)
@@ -29,6 +29,14 @@ enum Theme {
     static let green = dynamic(light: 0x1A7F37, dark: 0x34D399)
     static let amber = dynamic(light: 0x8F5F00, dark: 0xEAB308)
     static let red = dynamic(light: 0xCF222E, dark: 0xF87171)
+    // Iconos en color (carpetas y auditoría), los mismos que la barra lateral del Mac. Solo para iconos, nunca para texto.
+    static let iconBlue = dynamic(light: 0x2B8FD0, dark: 0x5AB0EA)
+    static let iconOrange = dynamic(light: 0xF2762E, dark: 0xF5924F)
+    static let iconPink = dynamic(light: 0xEE4266, dark: 0xF26D89)
+    static let iconGreen = dynamic(light: 0x1E9450, dark: 0x4CC27E)
+    static let iconAmber = dynamic(light: 0xBF7400, dark: 0xF1B35B)
+    static let iconRed = dynamic(light: 0xD92D30, dark: 0xD92D30)
+    static let iconPurple = dynamic(light: 0x7C5CE0, dark: 0x9D85F2)
     /// Estrella de favoritos: amarillo vivo en los dos temas.
     static let star = dynamic(light: 0xF5B400, dark: 0xEAB308)
 

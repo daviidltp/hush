@@ -1,7 +1,7 @@
 # Diseño
 
 - Diseño: usa los tokens de `Sources/Boveda/Theme.swift` en Mac y de `iOS/Hush/Theme.swift` en iPhone. Los tokens de iPhone son una copia de los de Mac. Cambia ambos juntos. iPhone usa SwiftUI y Liquid Glass en iOS 26.
-  - Excepción: en Mac, el tema claro usa grises fríos (`fill`/`field` #F0F2F5, bordes #E6E8EC, texto #16181D) y los tokens de la barra lateral (`sidebar*`, `icon*`) son solo de Mac. El iPhone conserva su paleta.
+  - Los dos usan en claro grises fríos (bordes #E6E8EC, texto #16181D) y los mismos `icon*`. Excepciones: los tokens `sidebar*` son solo de Mac; en iPhone el fondo claro es gris (#F2F3F6) con tarjetas blancas, el oscuro sigue la paleta de Budky móvil (fondo negro, tarjetas #121212) y hay un `iconPurple` más para la auditoría.
 - En la interfaz no se nombran otros gestores de contraseñas.
 
 ## Barra lateral (Mac)
@@ -10,3 +10,10 @@
 - Iconos SF Symbols rellenos (`.fill`). Las categorías van en gris (`sidebarIcon`); los grupos, en carpeta azul (`iconBlue`); la auditoría y las herramientas, en color (`iconGreen`, `iconAmber`, `iconRed`, `iconOrange`, `iconPink`). Los `icon*` son solo para iconos, nunca para texto.
 - Fondo `sidebar`. La fila elegida es una tarjeta `sidebarSelected` (blanca con sombra mínima en claro) y su texto pasa a `text` en peso medio; el resto va en `textSecondary`.
 - Los números van en gris, sin cápsula. Solo las filtradas llevan píldora roja, porque es lo único urgente.
+
+## Auditoría (iPhone)
+
+- Una frase arriba y una tarjeta por apartado, a lo ancho: círculo de color con el icono en blanco, título, explicación corta, chevron y el número grande con «contraseñas».
+- Filtradas va primero y más grande, en naranja (`iconOrange`). Después Débiles (`iconRed`), Repetidas (`iconPink`), Parecidas (`iconPurple`) y Caducadas (`iconBlue`). El color va solo en el círculo; el texto, en `text` y `textSecondary`.
+- Debajo, «Ver todas con problemas» y el interruptor de buscar en filtraciones, con el mismo círculo.
+- En la lista de contraseñas, las carpetas llevan `folder.fill` en `iconBlue`, como los grupos del Mac; la papelera, en gris.
