@@ -9,6 +9,8 @@ enum SidebarItem: Hashable {
     case all, favorites, twoFactor, passkeys, attachments, expired, recycleBin
     case group(UUID)
     case tag(String)
+    /// Entradas de un tipo (contraseñas, tarjetas o notas), como las categorías de la barra lateral.
+    case kind(EntryKind)
     case audit(AuditKind)
 }
 
@@ -708,6 +710,7 @@ final class AppModel {
         case .recycleBin: list = vault.recycleBinUUID.flatMap { vault.root.group($0) }?.allEntries() ?? []
         case let .group(id): list = vault.root.group(id)?.allEntries(excluding: excluded.subtracting([id])) ?? []
         case let .tag(tag): list = vault.root.allEntries(excluding: excluded).filter { $0.tags.contains(tag) }
+        case let .kind(kind): list = vault.root.allEntries(excluding: excluded).filter { $0.kind == kind }
         }
         let query = search.trimmingCharacters(in: .whitespaces).lowercased()
         if !query.isEmpty {
@@ -769,6 +772,7 @@ final class AppModel {
         case .recycleBin: return vault.recycleBinUUID.flatMap { vault.root.group($0) }?.entryCount() ?? 0
         case let .group(id): return vault.root.group(id)?.entryCount(excluding: excluded.subtracting([id])) ?? 0
         case let .tag(tag): return vault.root.allEntries(excluding: excluded).filter { $0.tags.contains(tag) }.count
+        case let .kind(kind): return vault.root.allEntries(excluding: excluded).filter { $0.kind == kind }.count
         }
     }
 
@@ -789,6 +793,9 @@ final class AppModel {
         case .recycleBin: return L("Papelera")
         case let .group(id): return vault?.root.group(id)?.displayName ?? L("Grupo")
         case let .tag(tag): return "#" + tag
+        case .kind(.login): return L("Contraseñas")
+        case .kind(.card): return L("Tarjetas")
+        case .kind(.note): return L("Notas seguras")
         }
     }
 
@@ -1223,8 +1230,10 @@ final class AppModel {
         NSWorkspace.shared.open(url)
     }
 
-    func newEntry(_ kind: EntryKind = .login) {
+    /// Sin tipo, usa el de la categoría abierta (Tarjetas, Notas seguras…) o una contraseña.
+    func newEntry(_ kind: EntryKind? = nil) {
         guard let group = targetGroupID else { return }
+        let kind: EntryKind = kind ?? { if case let .kind(current) = sidebar { return current }; return .login }()
         var entry = KDBX.Entry.make(title: "")
         entry.setKind(kind)
         var draft = EntryDraft(entry: entry, groupID: group, isNew: true)
@@ -1291,7 +1300,11 @@ final class AppModel {
         guard let parent = parent ?? vault?.root.uuid else { return }
         var created: UUID?
         mutate { created = $0.addGroup(named: name, to: parent) }
-        if let created { sidebar = .group(created) }
+        if let created {
+            // Que se vea: si la sección Grupos estaba plegada, se despliega.
+            UserDefaults.standard.set(false, forKey: "sidebarCollapsed.grupos")
+            sidebar = .group(created)
+        }
     }
 
     func renameGroup(_ id: UUID, to name: String) { mutate { $0.renameGroup(id, to: name) } }
