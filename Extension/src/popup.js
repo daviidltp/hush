@@ -237,7 +237,8 @@ async function showVault() {
   function row(entry, suggested) {
     const item = el("div", "row");
     const text = el("div", "text");
-    text.append(el("div", "title", entry.title), el("div", "user", entry.user || "Sin usuario"));
+    // Sugerencia de una web asociada: con la web en la que se guardó.
+    text.append(el("div", "title", entry.title), el("div", "user", (entry.user || "Sin usuario") + (suggested && entry.via ? ` · ${entry.via}` : "")));
     item.append(badge(entry), text);
     if (suggested) {
       const fillButton = el("button", "pill", "Rellenar");

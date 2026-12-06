@@ -250,7 +250,10 @@ final class BrowserBridge {
         case "list":
             let page = message["url"] as? String ?? ""
             let related = Preferences.relatedSites
-            return ["entries": entries(in: model) { vault, entry in BrowserMatch.matches(page: page, entry: entry, related: related, resolve: { vault.resolve($0) }) }]
+            return ["entries": entries(in: model, annotate: { vault, entry in
+                // De una web asociada: con el host guardado, para enseñarlo antes de elegir.
+                related ? BrowserMatch.relatedHost(page: page, entry: entry, resolve: { vault.resolve($0) }).map { ["via": $0] } ?? [:] : [:]
+            }) { vault, entry in BrowserMatch.matches(page: page, entry: entry, related: related, resolve: { vault.resolve($0) }) }]
         case "all":
             return ["entries": entries(in: model) { _, _ in true }]
         case "search":
@@ -330,7 +333,8 @@ final class BrowserBridge {
         return ["paired": true]
     }
 
-    private func entries(in model: AppModel, where include: (Vault, KDBX.Entry) -> Bool) -> [[String: Any]] {
+    private func entries(in model: AppModel, annotate: (Vault, KDBX.Entry) -> [String: Any] = { _, _ in [:] },
+                         where include: (Vault, KDBX.Entry) -> Bool) -> [[String: Any]] {
         let recent = AppModel.recentEntryKeys
         var found: [(rank: Int, title: String, item: [String: Any])] = []
         for vault in model.openVaults {
@@ -341,7 +345,7 @@ final class BrowserBridge {
                     "title": entry.title.isEmpty ? L("Sin título") : entry.title, "user": vault.resolve(entry.userName),
                     "url": vault.resolve(entry.url), "totp": TOTP.from(entry) != nil, "folder": folder,
                     "fields": entry.customFields.map(\.key),
-                ]))
+                ].merging(annotate(vault, entry)) { $1 }))
             }
         }
         // Primero las que has usado hace poco; luego por nombre.

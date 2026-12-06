@@ -70,6 +70,15 @@ import Testing
         #expect(BrowserMatch.matches(page: "http://microsoft.com/", entryURL: "http://microsoft.com", related: true))
     }
 
+    @Test func relatedHostNamesWhereTheAccountWasSaved() {
+        var entry = KDBX.Entry.make(title: "Google")
+        entry.set(FieldKey.url, "https://accounts.google.com")
+        #expect(BrowserMatch.relatedHost(page: "https://www.youtube.com/", entry: entry) == "accounts.google.com")
+        // Si encaja por su propia web, no hace falta decir nada.
+        #expect(BrowserMatch.relatedHost(page: "https://mail.google.com/", entry: entry) == nil)
+        #expect(BrowserMatch.relatedHost(page: "https://evil.com/", entry: entry) == nil)
+    }
+
     @Test func directedPairsOnlyWorkOneWay() throws {
         let pair = try #require(RelatedSitesData.directed.first { !$0.from.isEmpty && !$0.to.isEmpty })
         let from = pair.from[0], to = pair.to[0]

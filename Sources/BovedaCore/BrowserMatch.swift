@@ -96,6 +96,14 @@ public enum BrowserMatch {
     public static func matches(page: String, entry: KDBX.Entry, related: Bool = false, resolve: (String) -> String = { $0 }) -> Bool {
         urls(of: entry).contains { matches(page: page, entryURL: resolve($0), related: related) }
     }
+
+    /// Si la entrada solo encaja con la página por ser de una web asociada, el host guardado por el que encaja
+    /// («accounts.google.com» en youtube.com): la extensión lo enseña para que sepas de qué web es la cuenta.
+    public static func relatedHost(page: String, entry: KDBX.Entry, resolve: (String) -> String = { $0 }) -> String? {
+        let saved = urls(of: entry).map(resolve)
+        guard !saved.contains(where: { matches(page: page, entryURL: $0) }) else { return nil }
+        return saved.first { matches(page: page, entryURL: $0, related: true) }.flatMap(host(of:))
+    }
 }
 
 /// Webs que comparten cuenta (lista de Apple más unos grupos a mano, en RelatedSitesData.swift).
