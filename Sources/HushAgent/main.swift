@@ -116,7 +116,16 @@ let tools: [[String: Any]] = [
     ],
     [
         "name": "hush_get",
-        "description": "Get one entry from Hush: username, URL, current 2FA code, notes and non-secret custom fields. Passwords and protected fields (API keys, PINs…) are never returned. To log in on a website, open it in the browser that has the Hush extension, focus the username or password field and press ArrowDown then Enter (or Shift+Cmd+L): Hush fills the login without you seeing the password. Use the `id` from hush_search; every read is logged and shown to the user.",
+        "description": "Get one entry from Hush: username, URL, current 2FA code, notes and non-secret custom fields. Passwords and protected fields (API keys, PINs…) are never returned; to log in, use hush_fill. Use the `id` from hush_search; every read is logged and shown to the user.",
+        "inputSchema": [
+            "type": "object",
+            "properties": ["id": ["type": "string", "description": "Entry id from hush_search."]],
+            "required": ["id"],
+        ],
+    ],
+    [
+        "name": "hush_fill",
+        "description": "Log in on a website without seeing the password: Hush fills the username and password of this entry into the login form of an open browser tab for that site (the browser needs the Hush extension). First open the login page, then call this with the `id` from hush_search, then submit the form yourself. If the site then asks for a 2FA code, get it with hush_get.",
         "inputSchema": [
             "type": "object",
             "properties": ["id": ["type": "string", "description": "Entry id from hush_search."]],
@@ -139,6 +148,12 @@ func explain(_ error: String) -> String {
     case "pending": return "Hush is already asking the user for permission. Wait for them to answer and try again."
     case "locked": return "Hush is locked. Call hush_unlock to ask the user to unlock it, or ask them to do it."
     case "not-found": return "No entry with that id, or it is private (hidden from agents). Use hush_search to find what you can access."
+    case "not-login": return "That entry is not a website login, so it cannot be filled."
+    case "no-browser": return "No browser with the Hush extension is connected. Open or reload the login page in a browser that has the Hush extension, then call hush_fill again."
+    case "no-page": return "No open tab is on a website saved in this entry. Open the site's login page first, then call hush_fill again."
+    case "no-field": return "The site is open, but the page lacks a login field. Go to the login form (click \"Log in\" if needed), then call hush_fill again."
+    case "timeout": return "The browser did not answer in time. Reload the login page and call hush_fill again."
+    case "insecure-page": return "The page is not encrypted (http), so Hush will not fill the password there."
     default: return "Hush answered: \(error)."
     }
 }
@@ -148,6 +163,7 @@ func callTool(_ name: String, _ arguments: [String: Any]) -> (text: String, isEr
     switch name {
     case "hush_search": request = ["type": "search", "query": arguments["query"] as? String ?? "", "url": arguments["url"] as? String ?? ""]
     case "hush_get": request = ["type": "get", "id": arguments["id"] as? String ?? ""]
+    case "hush_fill": request = ["type": "fill", "id": arguments["id"] as? String ?? ""]
     case "hush_unlock": request = ["type": "unlock"]
     default: return ("Unknown tool \(name).", true)
     }
@@ -179,7 +195,7 @@ func handle(_ message: [String: Any]) {
             "protocolVersion": version,
             "capabilities": ["tools": [String: Any]()],
             "serverInfo": ["name": "hush", "version": info],
-            "instructions": "Hush is the user's password manager. Use hush_search to find a login, then hush_get for its username and 2FA code. You never get passwords: to log in, let the Hush browser extension fill the form (focus the field, ArrowDown, Enter). Private entries are never returned.",
+            "instructions": "Hush is the user's password manager. Use hush_search to find a login. To log in on a website, open its login page and call hush_fill: Hush types the username and password into the page, you never see the password. hush_get gives the username, current 2FA code and notes. Private entries are never returned.",
         ]])
     case "ping":
         send(["jsonrpc": "2.0", "id": id, "result": [String: Any]()])

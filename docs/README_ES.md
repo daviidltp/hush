@@ -55,7 +55,7 @@ La extensión todavía no está en las tiendas de Chrome ni de Firefox. Hasta en
 Claude Code, Codex y otros agentes pueden buscar tus cuentas y entrar con ellas con `hush-agent`, un servidor MCP que va dentro de la app. Está apagado hasta que lo enciendes en **Ajustes → Agentes**, donde también está la orden para conectar cada agente.
 
 - Los agentes ven todo menos lo que marques como privado: clic derecho en una entrada o un grupo → **Ocultar a los agentes**. Las tarjetas y la papelera nunca se dan.
-- Los agentes nunca reciben contraseñas ni campos protegidos (claves de API, PIN…). Al leer una entrada se da el usuario, el código 2FA del momento (nunca la semilla), las notas y los campos que no son secretos. Para entrar en una web, el agente se pone en el campo con la extensión de Hush y elige la cuenta (↓ y Enter, o ⇧⌘L), así que la contraseña va directa a la página. Cada lectura queda apuntada en Ajustes.
+- Los agentes nunca reciben contraseñas ni campos protegidos (claves de API, PIN…). Al leer una entrada se da el usuario, el código 2FA del momento (nunca la semilla), las notas y los campos que no son secretos. Para entrar en una web, el agente abre la página de acceso y llama a `hush_fill`: Hush pide a su extensión del navegador que rellene el formulario en esa pestaña, así que la contraseña va directa a la página y al agente solo se le dice si ha ido bien. Cada lectura queda apuntada en Ajustes.
 
 ## Seguridad
 

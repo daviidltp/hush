@@ -223,6 +223,15 @@ final class AgentBridge {
                 return view.agentDetail(entry)
             }
             return ["error": "not-found"]
+        case "fill":
+            guard let text = message["id"] as? String, let id = UUID(uuidString: text) else { return ["error": "not-found"] }
+            for vault in model.openVaults where vault.isVisibleToAgents(id) {
+                guard let entry = vault.locate(id)?.entry else { continue }
+                guard entry.kind == .login else { return ["error": "not-login"] }
+                Self.record(agent, title: entry.title, vault: vault.name)
+                return await BrowserBridge.shared.agentFill(entry, in: vault)
+            }
+            return ["error": "not-found"]
         default:
             return ["error": "bad-request"]
         }

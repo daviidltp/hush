@@ -55,7 +55,7 @@ The extension is not in the Chrome or Firefox stores yet. Until then, any progra
 Claude Code, Codex and other agents can look up your logins and sign in with them through `hush-agent`, an MCP server inside the app. It is off until you turn it on in **Ajustes → Agentes** (Settings → Agents), which also shows the command to connect each agent.
 
 - Agents see everything except what you mark as private: right-click an entry or group → **Ocultar a los agentes** (Hide from agents). Cards and the trash are never shared.
-- Agents never get passwords or protected fields (API keys, PINs…). Reading an entry gives its username, current 2FA code (never the seed), notes and non-secret fields. To log in, the agent focuses the field in a browser with the Hush extension and picks the account (↓ then Enter, or ⇧⌘L), so the password goes straight into the page. Every read is logged in Settings.
+- Agents never get passwords or protected fields (API keys, PINs…). Reading an entry gives its username, current 2FA code (never the seed), notes and non-secret fields. To log in, the agent opens the login page and calls `hush_fill`: Hush asks its browser extension to fill the form in that tab, so the password goes straight into the page and the agent is only told whether it worked. Every read is logged in Settings.
 
 ## Security
 

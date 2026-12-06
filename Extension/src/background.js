@@ -10,6 +10,11 @@ const pending = new Map();
 function connect() {
   port = api.runtime.connectNative(HOST);
   port.onMessage.addListener((message) => {
+    // Hush pide rellenar en nombre de un agente (Claude Code, Codex…): ver agentFill.
+    if (message.push === "agent-fill") {
+      agentFill(message);
+      return;
+    }
     const waiting = pending.get(message.id);
     if (waiting) {
       pending.delete(message.id);
@@ -89,12 +94,37 @@ async function fillTab(tab, entry, explicit) {
   if (reply.error) return reply;
   const now = await api.tabs.get(tab.id).catch(() => null);
   if (!now?.url || new URL(now.url).origin !== origin) return { error: "no-page" };
+  let answer;
   try {
-    await api.tabs.sendMessage(tab.id, { type: "hush-fill", origin, user: reply.user, password: reply.password }, { frameId: 0 });
+    answer = await api.tabs.sendMessage(tab.id, { type: "hush-fill", origin, user: reply.user, password: reply.password }, { frameId: 0 });
   } catch {
     return { error: "no-page" };
   }
-  return { ok: true, totpCopied: !!reply.totpCopied };
+  return { ok: true, filled: answer?.filled !== false, totpCopied: !!reply.totpCopied };
+}
+
+/// Un agente ha pedido a Hush rellenar una cuenta (herramienta hush_fill). La contraseña va de Hush a la página
+/// como al rellenar tú, y al agente solo se le dice si ha ido bien. Se busca una pestaña abierta de esa web,
+/// empezando por la que se ve en cada ventana; Hush comprueba la web igual que siempre (explicit: false).
+async function agentFill({ request, uuid, vault }) {
+  let result = { error: "no-page" };
+  try {
+    const tabs = (await api.tabs.query({})).filter((tab) => /^https?:/.test(tab.url || ""));
+    tabs.sort((a, b) => (b.active - a.active) || ((b.lastAccessed || 0) - (a.lastAccessed || 0)));
+    for (const tab of tabs) {
+      const reply = await fillTab(tab, { uuid, vault }, false);
+      if (reply.ok && reply.filled) {
+        result = { ok: true, url: tab.url };
+        break;
+      }
+      if (reply.ok) result = { error: "no-field", url: tab.url };
+      else if (reply.locked) result = { error: "locked" };
+      else if (reply.error !== "wrong-site" && reply.error !== "no-page" && result.error === "no-page") result = { error: reply.error };
+    }
+  } catch {
+    result = { error: "failed" };
+  }
+  call("agent-fill-result", { request, result });
 }
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -225,7 +255,7 @@ async function syncPasskeys(force = false) {
   return passkeyCheck.running;
 }
 
-syncPasskeys(true);
+syncPasskeys(true); // también abre la conexión con Hush
 api.runtime.onStartup?.addListener(() => syncPasskeys(true));
 api.runtime.onInstalled?.addListener(() => syncPasskeys(true));
 // Al cambiar el ajuste en Hush, se nota en la siguiente web que cargues (como mucho 30 s después).

@@ -90,11 +90,14 @@
 
   function fill(field, user, password) {
     field = field?.isConnected ? field : firstLoginField();
-    if (!field) return;
+    if (!field) return false;
     const { user: userField, password: passwordField } = pair(field);
-    if (userField && user) setValue(userField, user);
-    if (passwordField && password) setValue(passwordField, password);
+    const filledUser = !!(userField && user);
+    const filledPassword = !!(passwordField && password);
+    if (filledUser) setValue(userField, user);
+    if (filledPassword) setValue(passwordField, password);
     (passwordField || userField)?.focus({ preventScroll: true });
+    return filledUser || filledPassword;
   }
 
   // ---------- Lista bajo el campo ----------
@@ -362,13 +365,14 @@
   window.addEventListener("resize", reposition);
 
   // Relleno pedido desde la ventanita o con ⇧⌘L.
-  api.runtime.onMessage.addListener((message) => {
+  api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message?.type !== "hush-fill") return;
     // Solo la página para la que se pidió: si la pestaña ha cambiado de web entretanto, no se rellena.
     if (message.origin !== location.origin) return;
     const field = document.activeElement instanceof HTMLInputElement && isLoginField(document.activeElement)
       ? document.activeElement
       : firstLoginField();
-    fill(field, message.user, message.password);
+    // Se contesta si había dónde rellenar (un agente lo necesita saber; la ventanita lo ignora). Nunca la contraseña.
+    sendResponse({ filled: fill(field, message.user, message.password) });
   });
 })();

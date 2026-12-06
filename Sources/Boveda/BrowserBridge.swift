@@ -226,6 +226,10 @@ final class BrowserBridge {
             return ["ok": true]
         }
         if type == "status" { return ["locked": model.openVaults.isEmpty] }
+        if type == "agent-fill-result" {
+            agentFillResult(message)
+            return ["ok": true]
+        }
         // Guardar lo que escribes en una web: funciona también con Hush bloqueada (lo dice la respuesta).
         switch type {
         case "site": return site(message)
@@ -325,6 +329,53 @@ final class BrowserBridge {
         }.map(\.item)
     }
 
+    // MARK: Relleno pedido por un agente
+
+    private struct PendingFill {
+        let continuation: CheckedContinuation<[String: Any], Never>
+        var remaining: Int
+        var error: [String: Any]
+    }
+    private var agentFills: [String: PendingFill] = [:]
+
+    /// Pide a los navegadores conectados que rellenen esta cuenta en una pestaña abierta de su web.
+    /// La contraseña no sale de aquí hacia el agente: la extensión la pide con el «fill» de siempre (que comprueba la web)
+    /// y solo contesta si ha rellenado.
+    func agentFill(_ entry: KDBX.Entry, in vault: Vault) async -> [String: Any] {
+        let browsers = BridgeConnection.paired()
+        guard !browsers.isEmpty else { return ["error": "no-browser"] }
+        let request = UUID().uuidString
+        return await withCheckedContinuation { continuation in
+            agentFills[request] = PendingFill(continuation: continuation, remaining: browsers.count, error: ["error": "no-page"])
+            for browser in browsers {
+                browser.push(["push": "agent-fill", "request": request, "uuid": entry.uuid.uuidString, "vault": vault.url.path])
+            }
+            Task {
+                try? await Task.sleep(for: .seconds(20))
+                self.finishAgentFill(request, ["error": "timeout"])
+            }
+        }
+    }
+
+    private func agentFillResult(_ message: [String: Any]) {
+        guard let request = message["request"] as? String, var pending = agentFills[request] else { return }
+        let result = message["result"] as? [String: Any] ?? ["error": "failed"]
+        if result["ok"] as? Bool == true { return finishAgentFill(request, result) }
+        // Con varios navegadores, el error más útil es el de uno que tenía la web abierta.
+        if result["error"] as? String != "no-page" { pending.error = result }
+        pending.remaining -= 1
+        agentFills[request] = pending
+        if pending.remaining <= 0 { finishAgentFill(request, pending.error) }
+    }
+
+    private func finishAgentFill(_ request: String, _ result: [String: Any]) {
+        guard let pending = agentFills.removeValue(forKey: request) else { return }
+        var reply: [String: Any] = [:]
+        if result["ok"] as? Bool == true { reply["filled"] = true } else { reply["error"] = result["error"] as? String ?? "failed" }
+        if let url = result["url"] as? String { reply["url"] = url }
+        pending.continuation.resume(returning: reply)
+    }
+
     private func locate(_ message: [String: Any], in model: AppModel) -> (Vault, KDBX.Entry)? {
         guard let text = message["uuid"] as? String, let id = UUID(uuidString: text), let path = message["vault"] as? String,
               let vault = model.openVaults.first(where: { $0.url.path == path }),
@@ -340,6 +391,19 @@ private final class BridgeConnection: @unchecked Sendable {
     private var browser = L("El navegador")
     /// Se marca (en la cola de escritura) al cerrar, para no escribir en un descriptor ya cerrado.
     private var closed = false
+    /// Si la extensión de este navegador ya está emparejada (solo a esas se les pide rellenar por un agente).
+    private var isPaired = false
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var open: [ObjectIdentifier: BridgeConnection] = [:]
+
+    /// Navegadores conectados ahora mismo con la extensión emparejada.
+    static func paired() -> [BridgeConnection] {
+        lock.withLock { open.values.filter(\.isPaired) }
+    }
+
+    /// Mensaje de Hush a la extensión sin que ella lo haya pedido (lleva `push`, no `id`).
+    func push(_ message: [String: Any]) { send(message) }
 
     init(fd: Int32) {
         self.fd = fd
@@ -349,11 +413,15 @@ private final class BridgeConnection: @unchecked Sendable {
     }
 
     func start() {
+        Self.lock.withLock { Self.open[ObjectIdentifier(self)] = self }
         Thread.detachNewThread { [self] in
             while let message = readMessage() {
                 if message["type"] as? String == "_bridge" {
                     if let name = message["browser"] as? String, !name.isEmpty { browser = name }
                     continue
+                }
+                if !isPaired, let client = message["client"] as? String, BrowserBridge.paired[client] != nil {
+                    Self.lock.withLock { isPaired = true }
                 }
                 let id = message["id"]
                 let browser = browser
@@ -363,6 +431,7 @@ private final class BridgeConnection: @unchecked Sendable {
                     self.send(reply)
                 }
             }
+            Self.lock.withLock { _ = Self.open.removeValue(forKey: ObjectIdentifier(self)) }
             writeQueue.sync { closed = true; close(fd) }
         }
     }
