@@ -222,8 +222,8 @@ private struct SidebarView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                // Centrado sobre la columna de números de las filas.
-                .padding(.trailing, 8)
+                // Centrado sobre la columna de números de las filas (sobresale un poco del borde de la cabecera).
+                .padding(.trailing, -6)
                 .help("Nuevo grupo (⌥⌘N)")
                 .accessibilityLabel("Nuevo grupo")
             }
@@ -284,39 +284,46 @@ private struct SidebarSection<Content: View, Accessory: View>: View {
         _collapsed = AppStorage(wrappedValue: false, "sidebarCollapsed.\(id)")
     }
 
+    // La cabecera va como una fila más y no como `header:` de la sección: macOS pone en las cabeceras de la
+    // barra lateral su propio chevron al pasar el ratón (aunque se pida `.collapsible(false)`), que duplica el
+    // nuestro y empuja el botón de la derecha.
     var body: some View {
         Section {
+            header
+                .selectionDisabled()
+                .listRowInsets(EdgeInsets(top: first ? 0 : 6, leading: 8, bottom: 2, trailing: 0))
             if !collapsed { content }
-        } header: {
-            VStack(alignment: .leading, spacing: 0) {
-                if !first {
-                    Rectangle().fill(Theme.border).frame(height: 1).padding(.bottom, 10)
-                }
-                HStack(spacing: 6) {
-                    Button {
-                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { collapsed.toggle() }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 9, weight: .semibold))
-                                .rotationEffect(.degrees(collapsed ? -90 : 0))
-                                .frame(width: 10)
-                            Text(title).font(.ui(11, .medium))
-                            Spacer(minLength: 0)
-                        }
-                        .foregroundStyle(Theme.textTertiary)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(title)
-                    .accessibilityValue(collapsed ? L("Plegada") : L("Desplegada"))
-                    .accessibilityHint(collapsed ? L("Mostrar") : L("Ocultar"))
-                    accessory
-                }
-                .frame(height: 22)
-            }
         }
-        .collapsible(false)
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if !first {
+                Rectangle().fill(Theme.border).frame(height: 1).padding(.bottom, 10)
+            }
+            HStack(spacing: 6) {
+                Button {
+                    withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { collapsed.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                            .rotationEffect(.degrees(collapsed ? -90 : 0))
+                            .frame(width: 10)
+                        Text(title).font(.ui(11, .medium))
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(Theme.textTertiary)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(title)
+                .accessibilityValue(collapsed ? L("Plegada") : L("Desplegada"))
+                .accessibilityHint(collapsed ? L("Mostrar") : L("Ocultar"))
+                accessory
+            }
+            .frame(height: 22)
+        }
     }
 }
 
