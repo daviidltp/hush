@@ -284,7 +284,7 @@
   function tile(entry) {
     const node = el("span", "tile");
     const letter = (entry.title || "?").trim().charAt(0).toUpperCase() || "?";
-    if (siteIconURL && sameSite(entry.url || location.href)) {
+    if (siteIconURL && !entry.via && sameSite(entry.url || location.href)) {
       const img = document.createElement("img");
       img.alt = "";
       img.addEventListener("error", () => { node.textContent = letter; });
@@ -334,7 +334,8 @@
 
   function row(entry, index) {
     const title = entry.title || "Sin título";
-    const subtitle = entry.user || "Sin usuario";
+    // Cuenta de una web asociada (live.com con una de microsoft.com): Hush dice de qué web es, y se ve antes de elegirla.
+    const subtitle = (entry.user || "Sin usuario") + (entry.via ? ` · ${entry.via}` : "");
     const button = el("button", "row" + (index === highlighted ? " on" : ""));
     button.type = "button";
     button.setAttribute("role", "option");

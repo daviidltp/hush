@@ -14,6 +14,7 @@ mkdir -p "$APP/Contents/Frameworks"
 ditto .build/$CONFIG/Sparkle.framework "$APP/Contents/Frameworks/Sparkle.framework"
 install_name_tool -add_rpath @executable_path/../Frameworks "$APP/Contents/MacOS/Boveda" 2>/dev/null || true
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+cp Resources/ThirdPartyNotices.txt "$APP/Contents/Resources/ThirdPartyNotices.txt"
 # Color de acento negro (en vez del azul del sistema) para selecciones e interruptores.
 xcrun actool Resources/Assets.xcassets --compile "$APP/Contents/Resources" --platform macosx --minimum-deployment-target 15.0 >/dev/null
 VERSION=$(cat VERSION)
