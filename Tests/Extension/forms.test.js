@@ -9,7 +9,7 @@ const kinds = (list) => forms.classifyScope(list.map(field)).map((r) => (r ? `${
 test("autocomplete manda, también con sección y envío", () => {
   assert.deepEqual(forms.classify(field({ autocomplete: "section-pago cc-number" })), { kind: "card", field: "cc-number" });
   assert.deepEqual(forms.classify(field({ autocomplete: "shipping street-address" })), { kind: "identity", field: "street-address" });
-  assert.deepEqual(forms.classify(field({ autocomplete: "billing country" })), { kind: "identity", field: "country-name" });
+  assert.deepEqual(forms.classify(field({ autocomplete: "billing country" })), { kind: "identity", field: "country" });
   assert.deepEqual(forms.classify(field({ autocomplete: "username" })), { kind: "login" });
 });
 
@@ -141,4 +141,25 @@ test("pasarelas de pago reconocibles", () => {
   assert.ok(forms.isPaymentHost("checkoutshopper-live.adyen.com"));
   assert.ok(!forms.isPaymentHost("stripe.com.evil.example"));
   assert.ok(!forms.isPaymentHost("notstripe.com"));
+});
+
+test("calle y número en campos separados", () => {
+  assert.deepEqual(kinds([
+    { name: "street", label: "Calle" },
+    { name: "streetNumber", label: "Número" },
+    { name: "piso", label: "Piso" },
+    { name: "cp", label: "Código postal" },
+  ]), ["identity:address-line1", "identity:address-number", "identity:address-line2", "identity:postal-code"]);
+  const values = { "address-line1": "Calle de Alcalá 120", "address-line2": "4º A" };
+  assert.equal(forms.valueFor("address-line1", values, {}, { hasNumber: true }), "Calle de Alcalá");
+  assert.equal(forms.valueFor("address-number", values, {}), "120");
+  assert.equal(forms.valueFor("address-line1", values, {}, { hasNumber: true, noLine2: true }), "Calle de Alcalá, 4º A");
+  assert.equal(forms.valueFor("address-line1", values, {}, { noLine2: true }), "Calle de Alcalá 120, 4º A");
+  assert.equal(forms.valueFor("address-number", { "address-line1": "Calle Mayor, nº 5B" }, {}), "5B");
+});
+
+test("caducidad en un campo de mes del navegador y país como código", () => {
+  assert.equal(forms.valueFor("cc-exp", { "cc-exp-month": "08", "cc-exp-year": "2029" }, { type: "month" }), "2029-08");
+  assert.equal(forms.valueFor("country", { "country-name": "España" }, {}), "ES");
+  assert.equal(forms.optionFor("country", { "country-name": "España" }, [{ value: "", text: "—" }, { value: "FR", text: "Francia" }, { value: "ES", text: "España" }]), "ES");
 });

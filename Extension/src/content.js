@@ -138,7 +138,7 @@
 
   // ---------- Formularios de pago y de datos personales ----------
 
-  const controls = (scope) => [...(scope || document).querySelectorAll("input, select")].filter(visible);
+  const controls = (scope) => [...(scope || document).querySelectorAll("input, select, textarea")].filter(visible);
 
   /// Lo que forms.js necesita saber de un campo (también el texto de sus etiquetas).
   function describe(el) {
@@ -147,7 +147,7 @@
       .map((id) => el.getRootNode().getElementById?.(id)?.textContent);
     return {
       tag: el.tagName.toLowerCase(),
-      type: el instanceof HTMLSelectElement ? "select" : (el.getAttribute("type") || "text"),
+      type: el instanceof HTMLSelectElement ? "select" : el instanceof HTMLTextAreaElement ? "textarea" : (el.getAttribute("type") || "text"),
       autocomplete: el.getAttribute("autocomplete") || "",
       name: el.name || "", id: el.id || "", placeholder: el.placeholder || "",
       label: [...labels, ...labelledBy, el.title].filter(Boolean).join(" ").slice(0, 200),
@@ -211,7 +211,7 @@
     if (!anchor) return;
     const { list, kinds } = classified(scopeOf(anchor));
     const present = new Set(kinds.filter((k) => k?.kind === kind).map((k) => k.field));
-    const options = { fullName: !present.has("family-name"), noLine2: !present.has("address-line2") };
+    const options = { fullName: !present.has("family-name"), noLine2: !present.has("address-line2"), hasNumber: present.has("address-number") };
     fillingUntil = performance.now() + 800; // los focos de rellenar no abren la lista
     list.forEach((control, i) => {
       const k = kinds[i];
@@ -243,8 +243,8 @@
   function setValue(el, value) {
     if (!el || value == null) return;
     el.focus({ preventScroll: true });
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
-    setter.call(el, value);
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value);
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
   }

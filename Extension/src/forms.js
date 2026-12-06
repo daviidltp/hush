@@ -20,7 +20,7 @@
   const IDENTITY_TOKENS = new Set(["name", "given-name", "additional-name", "family-name", "email", "tel", "tel-national", "organization",
     "street-address", "address-line1", "address-line2", "address-line3", "postal-code", "address-level1", "address-level2",
     "country", "country-name", "bday", "bday-day", "bday-month", "bday-year"]);
-  const ALIASES = { "cc-given-name": "cc-name", "cc-family-name": "cc-name", "tel-national": "tel", "country": "country-name", "address-line3": "address-line2" };
+  const ALIASES = { "cc-given-name": "cc-name", "cc-family-name": "cc-name", "tel-national": "tel", "address-line3": "address-line2" };
 
   /// El campo según su `autocomplete` («shipping street-address», «section-pago cc-number»…).
   function fromAutocomplete(value) {
@@ -57,6 +57,7 @@
     ["tel", /phone|telefono|\bmovil\b|mobile|\btel\b|celular|\bphone\b/],
     ["postal-code", /\bzip\b|zip ?code|postal|post ?code|\bcp\b|codigo postal|\bpostcode\b/],
     ["address-line2", /address ?(line)? ?2\b|\baddress2\b|apartment|\bapt\b|suite|\bpiso\b|\bpuerta\b|\bplanta\b|\bfloor\b|escalera|numero y piso|\bbloque\b/],
+    ["address-number", /house ?(number|no)|street ?(number|no)|building ?number|\bnumero\b|\bnum\b|\bportal\b/],
     ["address-level2", /\bcity\b|ciudad|localidad|\btown\b|poblacion|municipio|locality/],
     ["address-level1", /province|provincia|\bstate\b|\bregion\b|county|comunidad autonoma/],
     ["country-name", /country|\bpais\b|\bnation/],
@@ -126,6 +127,7 @@
   function expiry(values, d) {
     const month = values["cc-exp-month"], year = values["cc-exp-year"];
     if (!month || !year) return null;
+    if (String(d.type).toLowerCase() === "month") return `${year}-${month}`;
     const hint = normalize(d.placeholder || d.label || "");
     const max = Number(d.maxLength) > 0 ? Number(d.maxLength) : 0;
     const fullYear = /yyyy|aaaa/.test(hint) || max >= 7;
@@ -174,7 +176,13 @@
       case "tel": return values.tel ? phone(values.tel, d) : null;
       case "given-name": return (options.fullName ? values.name : values["given-name"]) || null;
       case "name": return values.name || null;
-      case "address-line1": return (options.noLine2 ? values["street-address"] : values["address-line1"]) || null;
+      case "address-line1": {
+        // Con un campo aparte para el número, la calle va sin él.
+        const street = options.hasNumber ? splitStreet(values["address-line1"]).street : values["address-line1"];
+        return (options.noLine2 ? [street, values["address-line2"]].filter(Boolean).join(", ") : street) || null;
+      }
+      case "address-number": return splitStreet(values["address-line1"]).number;
+      case "country": return countryCode(values["country-name"] || "");
       case "cc-number": {
         const number = values["cc-number"];
         if (!number) return null;
@@ -184,6 +192,12 @@
       }
       default: return values[field] ?? null;
     }
+  }
+
+  /// «Calle Mayor 5» → calle «Calle Mayor» y número «5» (también «Calle Mayor, nº 5B»).
+  function splitStreet(text) {
+    const match = String(text || "").trim().match(/^(.*?)[,\s]+(?:n[ºo°.]*\s*)?(\d+\s?[a-z]?)$/i);
+    return match ? { street: match[1].trim(), number: match[2].replace(/\s/g, "") } : { street: String(text || "").trim(), number: null };
   }
 
   // ---------- Listas desplegables ----------
@@ -242,6 +256,7 @@
         const day = Number(values[field]);
         return day ? pick((o) => number(o.norm) === day || number(o.text) === day) : null;
       }
+      case "country":
       case "country-name": {
         const name = normalize(values["country-name"]);
         if (!name) return null;
