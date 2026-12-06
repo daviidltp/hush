@@ -1,0 +1,118 @@
+import Foundation
+import KDBXKit
+
+// MARK: - Acceso de los agentes (Claude Code, Codex…)
+
+/// Los agentes ven toda la base salvo lo que marques como privado (una entrada o un grupo entero),
+/// la papelera y las tarjetas. La marca va en los datos propios de la entrada o del grupo, así que viaja con la base
+/// (iCloud, otras apps KeePass la conservan aunque no la entiendan).
+public enum AgentAccess {
+    public static let hiddenKey = "Hush_SinAgentes"
+
+    /// Campos que nunca se dan tal cual: los del 2FA (se da el código, no la semilla), las passkeys y los datos internos.
+    public static func isInternalField(_ key: String) -> Bool {
+        FieldKey.standard.contains(key) || TOTP.fieldKeys.contains(key) || key.hasPrefix("KPEX_PASSKEY_") || key.hasPrefix("Boveda_")
+    }
+}
+
+public extension KDBX.Entry {
+    var hiddenFromAgents: Bool { customData.contains { $0.key == AgentAccess.hiddenKey } }
+
+    mutating func setHiddenFromAgents(_ hidden: Bool) {
+        customData.removeAll { $0.key == AgentAccess.hiddenKey }
+        if hidden { customData.append(KDBX.CustomDataItem(key: AgentAccess.hiddenKey, value: "1")) }
+    }
+}
+
+public extension KDBX.Group {
+    var hiddenFromAgents: Bool { customData.contains { $0.key == AgentAccess.hiddenKey } }
+
+    mutating func setHiddenFromAgents(_ hidden: Bool) {
+        customData.removeAll { $0.key == AgentAccess.hiddenKey }
+        if hidden { customData.append(KDBX.CustomDataItem(key: AgentAccess.hiddenKey, value: "1")) }
+    }
+
+    /// Entradas que pueden ver los agentes: se salta los grupos privados (con todo lo que tengan dentro).
+    func agentEntries(excluding excluded: Set<UUID>) -> [KDBX.Entry] {
+        guard !excluded.contains(uuid), !hiddenFromAgents else { return [] }
+        return entries.filter { !$0.hiddenFromAgents && $0.kind != .card } + groups.flatMap { $0.agentEntries(excluding: excluded) }
+    }
+}
+
+public extension Vault {
+    /// Lo que un agente puede pedir de esta base.
+    var agentEntries: [KDBX.Entry] { root.agentEntries(excluding: excludedFromBrowsing) }
+
+    /// Si un agente puede leer esta entrada (también mira si algún grupo por encima es privado).
+    func isVisibleToAgents(_ id: UUID) -> Bool {
+        guard let located = locate(id), !isInRecycleBin(id) else { return false }
+        return !located.entry.hiddenFromAgents && located.entry.kind != .card && !located.groupPath.contains { $0.hiddenFromAgents }
+    }
+
+    /// Si la entrada queda fuera por estar en un grupo privado (para explicarlo en la ficha).
+    func isInHiddenGroup(_ id: UUID) -> Bool {
+        locate(id)?.groupPath.contains { $0.hiddenFromAgents } ?? false
+    }
+
+    mutating func setHiddenFromAgents(entry id: UUID, _ hidden: Bool) {
+        root.mutateEntry(id) { entry in
+            entry.setHiddenFromAgents(hidden)
+            entry.times?.lastModificationTime = Date()
+        }
+    }
+
+    mutating func setHiddenFromAgents(group id: UUID, _ hidden: Bool) {
+        root.mutateGroup(id) { group in
+            group.setHiddenFromAgents(hidden)
+            group.times?.lastModificationTime = Date()
+        }
+    }
+
+    /// Copia de la base sin lo privado. Las referencias ({REF:…}) se resuelven sobre ella, para que una entrada
+    /// visible que apunta a la contraseña de una privada no la destape.
+    var agentView: Vault {
+        var copy = self
+        func prune(_ group: inout KDBX.Group) {
+            group.entries.removeAll { $0.hiddenFromAgents || $0.kind == .card }
+            group.groups.removeAll { $0.hiddenFromAgents || excludedFromBrowsing.contains($0.uuid) }
+            for index in group.groups.indices { prune(&group.groups[index]) }
+        }
+        prune(&copy.root)
+        return copy
+    }
+
+    /// Resumen de una entrada para buscar: sin contraseñas. Llámalo sobre `agentView`.
+    func agentSummary(_ entry: KDBX.Entry) -> [String: Any] {
+        var item: [String: Any] = [
+            "id": entry.uuid.uuidString, "title": entry.title, "type": entry.kind.rawValue,
+            "username": resolve(entry.userName), "url": resolve(entry.url), "has_totp": TOTP.from(entry) != nil,
+        ]
+        let extra = entry.strings.map(\.key).filter { !AgentAccess.isInternalField($0) }
+        if !extra.isEmpty { item["fields"] = extra }
+        if let path = locate(entry.uuid)?.groupPath.dropFirst().map(\.displayName), !path.isEmpty { item["group"] = path.joined(separator: "/") }
+        return item
+    }
+
+    /// La entrada para el agente (llámalo sobre `agentView`): usuario, código 2FA del momento, notas y campos propios sin proteger.
+    /// La contraseña y los campos protegidos nunca se dan: el agente entra con el autorrelleno de la extensión, que la escribe
+    /// en la página sin que pase por él (ni por el historial del hilo).
+    func agentDetail(_ entry: KDBX.Entry, now: Date = Date()) -> [String: Any] {
+        var item = agentSummary(entry)
+        item["has_password"] = !entry.string(FieldKey.password).isEmpty
+        if !entry.notes.isEmpty { item["notes"] = resolve(entry.notes) }
+        if let totp = TOTP.from(entry) { item["totp"] = totp.code(at: now) }
+        var fields: [String: String] = [:]
+        var secret: [String] = []
+        for field in entry.strings where !AgentAccess.isInternalField(field.key) {
+            if entry.isProtected(field.key) { secret.append(field.key) } else { fields[field.key] = resolve(field.value.revealedString) }
+        }
+        if !fields.isEmpty { item["fields"] = fields } else { item["fields"] = nil }
+        if !secret.isEmpty { item["hidden_fields"] = secret }
+        // Una nota o un campo con {PASSWORD} o una referencia la destaparía al resolverse: se tapa cualquier secreto que aparezca.
+        let secrets = ([entry.string(FieldKey.password)] + secret.map { entry.string($0) }).map { resolve($0) }.filter { $0.count >= 4 }
+        func scrub(_ text: String) -> String { secrets.reduce(text) { $0.replacingOccurrences(of: $1, with: "••••") } }
+        for key in ["username", "url", "notes"] { if let text = item[key] as? String { item[key] = scrub(text) } }
+        if let plain = item["fields"] as? [String: String] { item["fields"] = plain.mapValues(scrub) }
+        return item
+    }
+}

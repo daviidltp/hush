@@ -52,6 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppModel.applyAppearance()
             GlobalHotkey.register()
             BrowserBridge.shared.start()
+            AgentBridge.shared.start()
             _ = Updates.shared
         }
         #if DEBUG

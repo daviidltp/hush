@@ -520,7 +520,7 @@ private struct GroupNode: View {
 
     private var label: some View {
         // En la papelera, las carpetas van en gris: no son grupos en uso.
-        SidebarLabel(item: .group(group.uuid), title: group.displayName, symbol: "folder.fill",
+        SidebarLabel(item: .group(group.uuid), title: group.displayName, symbol: group.hiddenFromAgents ? "folder.fill.badge.minus" : "folder.fill",
                      tint: model.isGroupInRecycleBin(group.uuid) ? nil : Theme.iconBlue)
             .contextMenu {
                 if model.isGroupInRecycleBin(group.uuid) {
@@ -528,6 +528,7 @@ private struct GroupNode: View {
                 } else {
                     Button("Nuevo subgrupo…") { model.requestNewGroup(in: group.uuid) }
                     Button("Renombrar…") { renaming = true }
+                    Button(group.hiddenFromAgents ? "Dejar que lo vean los agentes" : "Ocultar a los agentes") { model.toggleAgentHiding(group: group.uuid) }
                 }
                 Divider()
                 Button(model.groupDeletesPermanently(group.uuid) ? "Eliminar para siempre…" : "Mover a la papelera", role: .destructive) { model.deleteGroup(group.uuid) }
@@ -959,6 +960,9 @@ struct EntryMenu: View {
             if entry.customIconUUID != nil { Button("Quitar icono propio") { model.removeIcon(entry.uuid) } }
         }
         Button(entry.excludedFromAudit ? "Incluir en la auditoría" : "Excluir de la auditoría") { model.toggleAuditExclusion(entry.uuid) }
+        if entry.kind != .card {
+            Button(entry.hiddenFromAgents ? "Dejar que la vean los agentes" : "Ocultar a los agentes") { model.toggleAgentHiding(entry: entry.uuid) }
+        }
         if let root = model.root {
             Menu("Mover a") {
                 ForEach(root.flattened(excluding: model.vault?.excludedFromBrowsing ?? []), id: \.group.uuid) { item in

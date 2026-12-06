@@ -1,0 +1,306 @@
+import Darwin
+import Foundation
+
+// Servidor MCP para que los agentes (Claude Code, Codex…) pidan contraseñas a Hush.
+// El agente lo arranca y habla JSON-RPC por la entrada y salida estándar (una línea por mensaje).
+// Aquí no se guarda ni se decide nada: cada petición pasa a la app por un socket local y es Hush quien
+// comprueba qué agente la hace, pide permiso la primera vez y no da nada de lo marcado como privado.
+
+let bundleID: String = {
+    // Va dentro de Hush.app/Contents/MacOS: el identificador es el de la app que lo contiene.
+    let app = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    return Bundle(url: app)?.bundleIdentifier ?? "com.david.boveda"
+}()
+let socketPath = FileManager.default.homeDirectoryForCurrentUser
+    .appending(path: "Library/Application Support/Hush/\(bundleID).agents.sock").path
+
+// MARK: Socket con la app
+
+func connectSocket() -> Int32? {
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+    guard fd >= 0 else { return nil }
+    var address = sockaddr_un()
+    address.sun_family = sa_family_t(AF_UNIX)
+    let bytes = Array(socketPath.utf8)
+    guard bytes.count < MemoryLayout.size(ofValue: address.sun_path) else { close(fd); return nil }
+    withUnsafeMutableBytes(of: &address.sun_path) { buffer in
+        buffer.copyBytes(from: bytes)
+        buffer[bytes.count] = 0
+    }
+    let size = socklen_t(MemoryLayout<sockaddr_un>.size)
+    let result = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, size) } }
+    if result == 0 {
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        return fd
+    }
+    close(fd)
+    return nil
+}
+
+/// Si Hush no está abierta, se abre en segundo plano y se espera un poco a que escuche.
+func connectOrLaunch() -> Int32? {
+    if let fd = connectSocket() { return fd }
+    let open = Process()
+    open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    open.arguments = ["-g", "-b", bundleID]
+    try? open.run()
+    open.waitUntilExit()
+    for _ in 0..<100 {
+        usleep(100_000)
+        if let fd = connectSocket() { return fd }
+    }
+    return nil
+}
+
+var connection: Int32?
+
+func writeAll(_ fd: Int32, _ data: Data) -> Bool {
+    data.withUnsafeBytes { buffer in
+        var offset = 0
+        while offset < buffer.count {
+            let n = write(fd, buffer.baseAddress! + offset, buffer.count - offset)
+            if n <= 0 { return false }
+            offset += n
+        }
+        return true
+    }
+}
+
+func readExactly(_ fd: Int32, _ count: Int) -> Data? {
+    var data = Data(count: count)
+    var offset = 0
+    while offset < count {
+        let n = data.withUnsafeMutableBytes { read(fd, $0.baseAddress! + offset, count - offset) }
+        if n <= 0 { return nil }
+        offset += n
+    }
+    return data
+}
+
+/// Pregunta a la app. Si la conexión se había caído (Hush se cerró), se reintenta una vez.
+func ask(_ request: [String: Any]) -> [String: Any] {
+    guard let body = try? JSONSerialization.data(withJSONObject: request) else { return ["error": "bad-request"] }
+    var length = UInt32(body.count).littleEndian
+    var frame = Data(bytes: &length, count: 4)
+    frame.append(body)
+    for _ in 0..<2 {
+        if connection == nil { connection = connectOrLaunch() }
+        guard let fd = connection else { return ["error": "offline"] }
+        if writeAll(fd, frame), let header = readExactly(fd, 4) {
+            let size = Int(header.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian })
+            if size > 0, size < 16_777_216, let reply = readExactly(fd, size) {
+                return (try? JSONSerialization.jsonObject(with: reply)) as? [String: Any] ?? ["error": "bad-reply"]
+            }
+        }
+        close(fd)
+        connection = nil
+    }
+    return ["error": "offline"]
+}
+
+// MARK: Herramientas MCP
+
+/// Campos que comparten hush_save y hush_update.
+let writeProperties: [String: Any] = [
+    "title": ["type": "string", "description": "Entry name, e.g. \"App Store Connect API\"."],
+    "username": ["type": "string", "description": "Username or email (not secret)."],
+    "url": ["type": "string", "description": "Website or service URL."],
+    "notes": ["type": "string", "description": "Notes (not secret), e.g. key id or issuer id. For a secure note with secret text, use secret_fields instead."],
+    "password_file": ["type": "string", "description": "Path of a file whose contents are the password. A final newline is ignored."],
+    "secret_fields": ["type": "object", "additionalProperties": ["type": "string"], "description": "Protected custom fields: field name → path of the file holding the value, e.g. {\"API key\": \"/path/to/file\"}."],
+    "fields": ["type": "object", "additionalProperties": ["type": "string"], "description": "Non-secret custom fields: field name → value."],
+    "attachments": ["type": "array", "items": ["type": "string"], "description": "Paths of files to attach as they are (e.g. AuthKey_ABC123.p8)."],
+]
+
+let tools: [[String: Any]] = [
+    [
+        "name": "hush_search",
+        "description": "Search the user's Hush password manager. Returns matching entries (title, username, URL, group, custom field names, whether it has 2FA), never passwords. Pass `url` to get the logins for a website, `query` to search by name/username/URL, or nothing to list everything you can access.",
+        "inputSchema": [
+            "type": "object",
+            "properties": [
+                "query": ["type": "string", "description": "Words to look for in the title, username, URL or group."],
+                "url": ["type": "string", "description": "Website address; returns the logins saved for that site."],
+            ],
+        ],
+    ],
+    [
+        "name": "hush_get",
+        "description": "Get one entry from Hush: username, URL, current 2FA code, notes and non-secret custom fields. Passwords and protected fields (API keys, PINs…) are never returned here; to use them, call hush_fill (website login) or hush_secret (anywhere else). Use the `id` from hush_search; every read is logged and shown to the user.",
+        "inputSchema": [
+            "type": "object",
+            "properties": ["id": ["type": "string", "description": "Entry id from hush_search."]],
+            "required": ["id"],
+        ],
+    ],
+    [
+        "name": "hush_fill",
+        "description": "Log in on a website without seeing the password: Hush fills the username and password of this entry into the login form of an open browser tab for that site (the browser needs the Hush extension). First open the login page, then call this with the `id` from hush_search, then submit the form yourself. The user confirms with Touch ID first (valid 10 minutes per entry), so the call may wait for them. If the site then asks for a 2FA code, get it with hush_get.",
+        "inputSchema": [
+            "type": "object",
+            "properties": ["id": ["type": "string", "description": "Entry id from hush_search."]],
+            "required": ["id"],
+        ],
+    ],
+    [
+        "name": "hush_secret",
+        "description": "Use a password (or a protected field such as an API key) without seeing it, anywhere: terminal, scripts, config, ssh, a browser you drive. Returns the path of a single-use pipe that holds the secret. Read it ONLY inside the command that needs it, e.g. `mysql -p\"$(cat PATH)\"`, `printf %s \"$(cat PATH)\" | gh auth login --with-token`, or `export STRIPE_KEY=\"$(cat PATH)\"` in the same command. Never print, echo, log or save its contents, and never read it on its own. It works once and expires after 2 minutes: call hush_secret again for each use. The user confirms each use with Touch ID (valid 10 minutes per entry), so the call may wait for them. For website logins in a browser with the Hush extension, prefer hush_fill.",
+        "inputSchema": [
+            "type": "object",
+            "properties": [
+                "id": ["type": "string", "description": "Entry id from hush_search."],
+                "field": ["type": "string", "description": "Which secret: \"password\" (default) or the name of a field listed in hidden_fields by hush_get."],
+            ],
+            "required": ["id"],
+        ],
+    ],
+    [
+        "name": "hush_save",
+        "description": "Create a NEW entry in Hush (in its \"Agents\" group of the open vault) without seeing its secrets: a login, an API key, a secure note, a card, or a key/certificate file (.p8, .pem, .p12…). Secrets never go in the arguments: pass the PATH of a file that holds each one (for example the file from a secure secret prompt) and Hush reads it itself. Files to keep go in `attachments` by path (up to 20 MB each). The user confirms every save with Touch ID, so the call may wait for them. Once it returns an id you may delete the original files if the user wants them gone. Never print or read the secret files yourself.",
+        "inputSchema": [
+            "type": "object",
+            "properties": writeProperties.merging([
+                "kind": ["type": "string", "enum": ["login", "note", "card"], "description": "Entry type (default login). For a card use fields holder and expiry (MM/YY) and secret_fields number, cvv and pin."],
+            ]) { $1 },
+            "required": ["title"],
+        ],
+    ],
+    [
+        "name": "hush_update",
+        "description": "Change an existing entry you can see (id from hush_search): any of title, username, url, notes, password, custom fields, add attachments or remove custom fields. Only the arguments you pass change. Secrets go as file paths, like in hush_save. Hush keeps the previous version in the entry's history, so the user can undo it. The user confirms every change with Touch ID.",
+        "inputSchema": [
+            "type": "object",
+            "properties": writeProperties.merging([
+                "id": ["type": "string", "description": "Entry id from hush_search."],
+                "remove_fields": ["type": "array", "items": ["type": "string"], "description": "Names of custom fields to remove."],
+            ]) { $1 },
+            "required": ["id"],
+        ],
+    ],
+    [
+        "name": "hush_delete",
+        "description": "Move an entry you can see to the recycle bin (id from hush_search). Nothing is ever deleted for good: the user can restore it from the recycle bin. The user confirms with Touch ID. Only do this when the user asked for it.",
+        "inputSchema": [
+            "type": "object",
+            "properties": ["id": ["type": "string", "description": "Entry id from hush_search."]],
+            "required": ["id"],
+        ],
+    ],
+    [
+        "name": "hush_unlock",
+        "description": "If Hush is locked, ask the user to unlock it (Touch ID prompt on their Mac). Returns once it is unlocked or the user cancels.",
+        "inputSchema": ["type": "object", "properties": [String: Any]()],
+    ],
+]
+
+/// Explicación para el agente de cada error que puede devolver la app.
+func explain(_ error: String) -> String {
+    switch error {
+    case "offline": return "Hush is not running and could not be opened."
+    case "disabled": return "Agent access is turned off in Hush (Settings → Agents). Ask the user to turn it on."
+    case "denied": return "The user did not allow this agent to use Hush. Do not retry unless the user asks you to."
+    case "pending": return "Hush is already asking the user for permission. Wait for them to answer and try again."
+    case "locked": return "Hush is locked. Call hush_unlock to ask the user to unlock it, or ask them to do it."
+    case "not-found": return "No entry with that id, or it is private (hidden from agents). Use hush_search to find what you can access."
+    case "not-login": return "That entry is not a website login, so it cannot be filled."
+    case "no-browser": return "No browser with the Hush extension is connected. Open or reload the login page in a browser that has the Hush extension, then call hush_fill again."
+    case "no-page": return "No open tab is on a website saved in this entry. Open the site's login page first, then call hush_fill again."
+    case "no-field": return "The site is open, but the page lacks a login field. Go to the login form (click \"Log in\" if needed), then call hush_fill again."
+    case "use-denied": return "The user did not approve using this password. Do not retry unless the user asks you to."
+    case "empty": return "That secret is empty in Hush."
+    case "secret-failed": return "Hush could not hand over the secret. Try again."
+    case let code where code.hasPrefix("unknown-field-"): return "This entry lacks a field named \"\(code.dropFirst(14))\". Use hush_get to see its hidden_fields."
+    case "write-denied": return "The user did not approve this change. Do not retry unless the user asks you to."
+    case "nothing-to-change": return "Nothing to change: pass at least one field, file or attachment."
+    case "bin-disabled": return "This vault has its recycle bin turned off, so Hush will not delete from it (it would be permanent). Ask the user to delete it themselves."
+    case "bad-request": return "Invalid arguments (a field given twice, both set and removed, or more than 20 attachments)."
+    case let code where code.hasPrefix("unknown-kind-"): return "Unknown kind \"\(code.dropFirst(13))\". Use login, note or card."
+    case let code where code.hasPrefix("other-vault-"): return "That entry is in another open vault (\(code.dropFirst(12))). Ask the user to switch to it in Hush, then try again."
+    case "missing-title": return "Give the entry a title."
+    case let code where code.hasPrefix("bad-field-"): return "\"\(code.dropFirst(10))\" cannot be used as a custom field name (it is reserved or empty). Use title, username, url, notes and password_file for the standard fields."
+    case let code where code.hasPrefix("unreadable-"): return "Hush could not read a regular file at \(code.dropFirst(11)). Check the path (use an absolute path)."
+    case let code where code.hasPrefix("too-big-"): return "\(code.dropFirst(8)) is too big (secrets up to 64 KB, attachments up to 20 MB)."
+    case let code where code.hasPrefix("not-text-"): return "\(code.dropFirst(9)) is not text. Pass binary files (keys, certificates) as attachments instead."
+    case let code where code.hasPrefix("empty-file-"): return "\(code.dropFirst(11)) is empty."
+    case "busy": return "Hush was busy (locked, switched vault or changing its master password) and did not save. Try again."
+    case "timeout": return "The browser did not answer in time. Reload the login page and call hush_fill again."
+    case "insecure-page": return "The page is not encrypted (http), so Hush will not fill the password there."
+    default: return "Hush answered: \(error)."
+    }
+}
+
+func callTool(_ name: String, _ arguments: [String: Any]) -> (text: String, isError: Bool) {
+    var request: [String: Any]
+    switch name {
+    case "hush_search": request = ["type": "search", "query": arguments["query"] as? String ?? "", "url": arguments["url"] as? String ?? ""]
+    case "hush_get": request = ["type": "get", "id": arguments["id"] as? String ?? ""]
+    case "hush_fill": request = ["type": "fill", "id": arguments["id"] as? String ?? ""]
+    case "hush_secret": request = ["type": "secret", "id": arguments["id"] as? String ?? "", "field": arguments["field"] as? String ?? ""]
+    case "hush_save", "hush_update":
+        // Las rutas relativas son de la carpeta del agente, no de la app.
+        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        func absolute(_ path: String) -> String {
+            let expanded = (path as NSString).expandingTildeInPath
+            return expanded.hasPrefix("/") ? expanded : cwd.appending(path: expanded).standardized.path
+        }
+        request = ["type": name == "hush_save" ? "save" : "update"]
+        for key in ["id", "kind", "title", "username", "url", "notes"] { if let value = arguments[key] as? String { request[key] = value } }
+        if let path = arguments["password_file"] as? String, !path.isEmpty { request["password_file"] = absolute(path) }
+        request["secret_fields"] = (arguments["secret_fields"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? String).map(absolute) }
+        request["fields"] = (arguments["fields"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }
+        request["attachments"] = (arguments["attachments"] as? [Any] ?? []).compactMap { ($0 as? String).map(absolute) }
+        request["remove_fields"] = (arguments["remove_fields"] as? [Any] ?? []).compactMap { $0 as? String }
+    case "hush_delete": request = ["type": "delete", "id": arguments["id"] as? String ?? ""]
+    case "hush_unlock": request = ["type": "unlock"]
+    default: return ("Unknown tool \(name).", true)
+    }
+    let reply = ask(request)
+    if let error = reply["error"] as? String { return (explain(error), true) }
+    let data = (try? JSONSerialization.data(withJSONObject: reply, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data()
+    return (String(decoding: data, as: UTF8.self), false)
+}
+
+// MARK: JSON-RPC por la entrada estándar
+
+func send(_ message: [String: Any]) {
+    guard var data = try? JSONSerialization.data(withJSONObject: message, options: [.withoutEscapingSlashes]) else { return }
+    data.append(0x0A)
+    _ = writeAll(STDOUT_FILENO, data)
+}
+
+func handle(_ message: [String: Any]) {
+    let method = message["method"] as? String ?? ""
+    guard let id = message["id"] else { return }  // Notificaciones (como notifications/initialized): no se responden.
+    let params = message["params"] as? [String: Any] ?? [:]
+    switch method {
+    case "initialize":
+        let version = params["protocolVersion"] as? String ?? "2025-06-18"
+        let info = Bundle(url: URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent())?
+            .infoDictionary?["CFBundleShortVersionString"] as? String ?? "1"
+        send(["jsonrpc": "2.0", "id": id, "result": [
+            "protocolVersion": version,
+            "capabilities": ["tools": [String: Any]()],
+            "serverInfo": ["name": "hush", "version": info],
+            "instructions": "Hush is the user's password manager. Use hush_search to find a login. To log in on a website, open its login page and call hush_fill: Hush types the username and password into the page, you never see the password. To use a password or API key anywhere else (terminal, scripts, ssh…), call hush_secret and read the pipe it returns only inside the command that needs it, never printing it. hush_get gives the username, current 2FA code and notes. To create, change or delete entries (logins, API keys, notes, cards, key files like .p8) without seeing secrets, use hush_save, hush_update and hush_delete with file paths; the user confirms each with Touch ID and can always undo. Private entries are never returned.",
+        ]])
+    case "ping":
+        send(["jsonrpc": "2.0", "id": id, "result": [String: Any]()])
+    case "tools/list":
+        send(["jsonrpc": "2.0", "id": id, "result": ["tools": tools]])
+    case "tools/call":
+        let result = callTool(params["name"] as? String ?? "", params["arguments"] as? [String: Any] ?? [:])
+        send(["jsonrpc": "2.0", "id": id, "result": ["content": [["type": "text", "text": result.text]], "isError": result.isError]])
+    default:
+        send(["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Method not found: \(method)"]])
+    }
+}
+
+signal(SIGPIPE, SIG_IGN)
+while let line = readLine(strippingNewline: true) {
+    guard !line.isEmpty, let data = line.data(using: .utf8),
+          let message = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { continue }
+    handle(message)
+}

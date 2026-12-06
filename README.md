@@ -50,6 +50,14 @@ Hush copies the extension to `~/Library/Application Support/Hush/Extension` and 
 
 The extension is not in the Chrome or Firefox stores yet. Until then, any program running as your user could modify its files: keep that in mind.
 
+## AI agents (MCP)
+
+Claude Code, Codex and other agents can look up your logins and sign in with them through `hush-agent`, an MCP server inside the app. It is off until you turn it on in **Ajustes → Agentes** (Settings → Agents), which also shows the command to connect each agent.
+
+- Agents see everything except what you mark as private: right-click an entry or group → **Ocultar a los agentes** (Hide from agents). Cards and the trash are never shared.
+- Agents use passwords and protected fields (API keys, PINs…) without seeing them. Reading an entry gives its username, current 2FA code (never the seed), notes and non-secret fields. To log in on a website, the agent opens the login page and calls `hush_fill`: Hush asks its browser extension to fill the form in that tab, so the password goes straight into the page and the agent is only told whether it worked. Anywhere else (terminal, scripts, ssh…), `hush_secret` gives the agent a single-use pipe it reads inside the command that needs it (`"$(cat path)"`): the secret reaches that program without showing up in the conversation, and the pipe disappears after one read or two minutes. Before each use Hush asks for Touch ID, naming the agent and the account (approval lasts 10 minutes for that agent and account). Every use is logged in Settings.
+- Agents can also write without seeing secrets: `hush_save` creates a login, secure note or card in an «Agents» group (created the first time), `hush_update` changes an entry they can see, and `hush_delete` moves it to the recycle bin. Passwords and protected fields go as paths to files that Hush reads itself (for example the file from a secure secret prompt), and files to keep, like an App Store `.p8` key, go as attachments (up to 20 MB each). Every write asks for Touch ID, naming the agent and the entry, and nothing is lost: changes keep the previous version in the entry's history and deletions go to the recycle bin (never permanent).
+
 ## Security
 
 - Your vault never leaves your Mac unencrypted. Hush has no server.
@@ -58,6 +66,7 @@ The extension is not in the Chrome or Firefox stores yet. Until then, any progra
 - The extension stores no passwords: it asks Hush at fill time. It only offers accounts for the open site (registrable domain according to the [Public Suffix List](https://publicsuffix.org)) and, unless you turn it off in Settings, for sites that share accounts with it according to [Apple’s list](https://github.com/apple/password-manager-resources) (https only; never for passkeys), never sends an https password to an http page and ignores events synthesized by the page.
 - Hush only accepts the bridge when it was launched by a browser signed by its vendor and is connected directly to it. Each browser is paired with your permission.
 - Passkeys: the origin comes from the browser, not the page; the site can only use passkeys for its own domain (never a public suffix), only over https, only in the top frame, and every creation or sign-in asks for confirmation in Hush. The private key is stored as a protected field in the vault.
+- Agents: Hush only accepts its own `hush-agent`, run by your user. Each agent program (identified by its code signature, or its path if unsigned) needs your approval once with Touch ID or your Mac password, so an agent that drives apps cannot approve itself. Agents never unlock Hush on their own or keep it from auto-locking, and `{REF:…}` references never reveal private entries.
 - What Hush does **not** protect against: a Mac already infected with malware running as your user.
 
 Found a security issue? See [SECURITY.md](SECURITY.md). Want to contribute? See [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -154,6 +154,12 @@ struct Preferences {
 
     /// Crear y usar claves de acceso (passkeys) de las webs con Hush, a través de la extensión.
     /// Apagado por defecto: las passkeys las da el Mac (o el navegador) y la extensión no se mete.
+    /// Agentes (Claude Code, Codex…) pueden pedir contraseñas por el servidor MCP `hush-agent`. Apagado de serie.
+    static var agentsEnabled: Bool {
+        get { defaults.bool(forKey: "agentsEnabled") }
+        set { defaults.set(newValue, forKey: "agentsEnabled") }
+    }
+
     static var passkeysEnabled: Bool {
         get { defaults.object(forKey: "passkeysEnabled") as? Bool ?? false }
         set { defaults.set(newValue, forKey: "passkeysEnabled") }
@@ -336,7 +342,7 @@ final class AppModel {
     nonisolated(unsafe) static weak var shared: AppModel?
 
     /// Sube con cada cambio local; una recarga que empezó antes se descarta.
-    private var revision = 0
+    private(set) var revision = 0
     /// Sube al bloquear o dormir; un desbloqueo que empezó antes no llega a abrir.
     private var unlockGeneration = 0
     private var lastActivity = Date()
@@ -487,7 +493,8 @@ final class AppModel {
 
     /// «Desbloquear» en la barra de menús: con Touch ID pide la huella sin abrir la ventana. Si no hay huella
     /// guardada, se cancela o falla, abre la ventana con la contraseña. Devuelve true si ha desbloqueado.
-    func unlockFromMenuBar() async -> Bool {
+    /// `agent`: el agente que lo pide, para que el aviso de Touch ID diga quién quiere entrar.
+    func unlockFromMenuBar(for agent: String? = nil) async -> Bool {
         guard let url = lockedURL ?? Preferences.lastOpened ?? recents.first,
               FileManager.default.fileExists(atPath: url.path) else {
             showMainWindow()
@@ -497,7 +504,7 @@ final class AppModel {
             unlockError = nil
             phase = .locked(url)
         }
-        if canUseTouchID(for: url), QuickUnlock.isAvailable, !touchIDPending, await unlockWithTouchID(url: url) {
+        if canUseTouchID(for: url), QuickUnlock.isAvailable, !touchIDPending, await unlockWithTouchID(url: url, for: agent) {
             return true
         }
         // Si mientras tanto cambiaste de base o ya está abriéndose, no se toca nada.
@@ -592,7 +599,7 @@ final class AppModel {
 
     /// Devuelve true si ha desbloqueado; false si se canceló o falló (entonces toca la contraseña).
     @discardableResult
-    func unlockWithTouchID(url: URL) async -> Bool {
+    func unlockWithTouchID(url: URL, for agent: String? = nil) async -> Bool {
         unlockError = nil
         let generation = unlockGeneration
         do {
@@ -600,7 +607,10 @@ final class AppModel {
             let unlock: UnlockData
             do {
                 defer { touchIDPending = false }
-                unlock = try await QuickUnlock.unlock(url, reason: "desbloquear \(url.deletingPathExtension().lastPathComponent)")
+                let name = url.deletingPathExtension().lastPathComponent
+                // macOS lo muestra como «La app Hush está intentando <esto>».
+                let reason = agent.map { L("desbloquear «\(name)» porque «\($0)» quiere usar tus cuentas") } ?? "desbloquear \(name)"
+                unlock = try await QuickUnlock.unlock(url, reason: reason)
             }
             busy = true
             defer { busy = false; unlockProgress = nil }
@@ -1368,7 +1378,7 @@ final class AppModel {
     // MARK: Adjuntos
 
     /// Límite por archivo: todo el .kdbx se cifra y se carga en memoria, así que los adjuntos grandes lo hacen lento.
-    static let attachmentLimit = 20 * 1024 * 1024
+    nonisolated static let attachmentLimit = 20 * 1024 * 1024
 
     func addAttachments(_ urls: [URL], to entryID: UUID) {
         var accepted: [URL] = []

@@ -251,11 +251,14 @@
 
   function fill(field, user, password) {
     field = field?.isConnected ? field : firstLoginField();
-    if (!field) return;
+    if (!field) return false;
     const { user: userField, password: passwordField } = pair(field);
-    if (userField && user) setValue(userField, user);
-    if (passwordField && password) setValue(passwordField, password);
+    const filledUser = !!(userField && user);
+    const filledPassword = !!(passwordField && password);
+    if (filledUser) setValue(userField, user);
+    if (filledPassword) setValue(passwordField, password);
     (passwordField || userField)?.focus({ preventScroll: true });
+    return filledUser || filledPassword;
   }
 
   // ---------- Lista bajo el campo ----------
@@ -868,7 +871,7 @@
   window.addEventListener("resize", reposition);
 
   // Relleno pedido desde la ventanita o con ⇧⌘L.
-  api.runtime.onMessage.addListener((message) => {
+  api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     // La tarjeta elegida en otro marco de esta pestaña (la página o el marco de la pasarela de pago).
     if (message?.type === "hush-fill-form") {
       if (message.origin !== location.origin || message.kind !== "card" || location.protocol !== "https:") return;
@@ -881,6 +884,7 @@
     if (message.origin !== location.origin) return;
     const active = focusedInput();
     const field = active && isLoginField(active) ? active : firstLoginField();
-    fill(field, message.user, message.password);
+    // Se contesta si había dónde rellenar (un agente lo necesita saber; la ventanita lo ignora). Nunca la contraseña.
+    sendResponse({ filled: fill(field, message.user, message.password) });
   });
 })();

@@ -10,6 +10,12 @@ const pending = new Map();
 function connect() {
   port = api.runtime.connectNative(HOST);
   port.onMessage.addListener((message) => {
+    if (!message.error) retryDelay = 2000;
+    // Hush pide rellenar en nombre de un agente (Claude Code, Codex…): ver agentFill.
+    if (message.push === "agent-fill") {
+      agentFill(message);
+      return;
+    }
     const waiting = pending.get(message.id);
     if (waiting) {
       pending.delete(message.id);
@@ -21,8 +27,41 @@ function connect() {
   port.onDisconnect.addListener(() => {
     port = null;
     failAll("offline");
+    scheduleReconnect();
   });
 }
+
+// Con la conexión abierta, Hush puede pedir un relleno en nombre de un agente (hush_fill). Si se cae (Hush se ha
+// reiniciado o cerrado), se reintenta cada vez más espaciado, sin abrir Hush si está cerrada («_reconnect»).
+let retryDelay = 2000;
+let retryTimer = null;
+
+function scheduleReconnect() {
+  if (retryTimer) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    retryDelay = Math.min(retryDelay * 2, 60000);
+    reconnect();
+  }, retryDelay);
+}
+
+async function reconnect() {
+  if (port) return;
+  try {
+    connect();
+    port.postMessage({ type: "_reconnect", client: await clientId() });
+  } catch {
+    port = null;
+    scheduleReconnect();
+  }
+}
+
+// El navegador duerme la extensión cuando se queda sin conexión un rato (y con ella los reintentos): una alarma
+// la despierta cada minuto para volver a conectar.
+api.alarms?.create("hush-reconnect", { periodInMinutes: 1 });
+api.alarms?.onAlarm.addListener((alarm) => {
+  if (alarm.name === "hush-reconnect") reconnect();
+});
 
 function failAll(error) {
   for (const resolve of pending.values()) resolve({ error });
@@ -112,12 +151,37 @@ async function fillTab(tab, entry, explicit) {
   if (reply.error || reply.locked) return reply;
   const now = await api.tabs.get(tab.id).catch(() => null);
   if (!now?.url || new URL(now.url).origin !== origin) return { error: "no-page" };
+  let answer;
   try {
-    await api.tabs.sendMessage(tab.id, { type: "hush-fill", origin, user: reply.user, password: reply.password }, { frameId: 0 });
+    answer = await api.tabs.sendMessage(tab.id, { type: "hush-fill", origin, user: reply.user, password: reply.password }, { frameId: 0 });
   } catch {
     return { error: "no-page" };
   }
-  return { ok: true, totpCopied: !!reply.totpCopied };
+  return { ok: true, filled: answer?.filled !== false, totpCopied: !!reply.totpCopied };
+}
+
+/// Un agente ha pedido a Hush rellenar una cuenta (herramienta hush_fill). La contraseña va de Hush a la página
+/// como al rellenar tú, y al agente solo se le dice si ha ido bien. Se busca una pestaña abierta de esa web,
+/// empezando por la que se ve en cada ventana; Hush comprueba la web igual que siempre (explicit: false).
+async function agentFill({ request, uuid, vault }) {
+  let result = { error: "no-page" };
+  try {
+    const tabs = (await api.tabs.query({})).filter((tab) => /^https?:/.test(tab.url || ""));
+    tabs.sort((a, b) => (b.active - a.active) || ((b.lastAccessed || 0) - (a.lastAccessed || 0)));
+    for (const tab of tabs) {
+      const reply = await fillTab(tab, { uuid, vault }, false);
+      if (reply.ok && reply.filled) {
+        result = { ok: true, url: tab.url };
+        break;
+      }
+      if (reply.ok) result = { error: "no-field", url: tab.url };
+      else if (reply.locked) result = { error: "locked" };
+      else if (reply.error !== "wrong-site" && reply.error !== "no-page" && result.error === "no-page") result = { error: reply.error };
+    }
+  } catch {
+    result = { error: "failed" };
+  }
+  call("agent-fill-result", { request, result });
 }
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -301,7 +365,7 @@ async function syncPasskeys(force = false) {
   return passkeyCheck.running;
 }
 
-syncPasskeys(true);
+syncPasskeys(true); // también abre la conexión con Hush
 api.runtime.onStartup?.addListener(() => syncPasskeys(true));
 api.runtime.onInstalled?.addListener(() => syncPasskeys(true));
 // Al cambiar el ajuste en Hush, se nota en la siguiente web que cargues (como mucho 30 s después).

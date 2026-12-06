@@ -42,6 +42,10 @@ private struct EntryDetail: View {
                     Label("Excluida de la auditoría", systemImage: "shield.slash")
                         .font(.ui(12)).foregroundStyle(Theme.textTertiary)
                 }
+                if Preferences.agentsEnabled, entry.kind != .card, entry.hiddenFromAgents || model.vault?.isInHiddenGroup(entry.uuid) == true {
+                    Label(entry.hiddenFromAgents ? "Privada: los agentes no la ven" : "En un grupo privado: los agentes no la ven", systemImage: "eye.slash")
+                        .font(.ui(12)).foregroundStyle(Theme.textTertiary)
+                }
 
                 switch entry.kind {
                 case .card:

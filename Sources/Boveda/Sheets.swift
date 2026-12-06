@@ -270,23 +270,11 @@ struct DatabaseSettingsSheet: View {
     }
 }
 
+
 // MARK: - Ajustes de la app (⌘,)
+// La ventana y sus piezas (SettingsPage, SettingsSection, SettingsRow…) están en SettingsKit.swift.
 
-struct SettingsView: View {
-    var body: some View {
-        TabView {
-            Tab("General", systemImage: "gearshape") { GeneralSettings() }
-            Tab("Apariencia", systemImage: "circle.lefthalf.filled") { AppearanceSettings() }
-            Tab("Seguridad", systemImage: "lock.shield") { SecuritySettings() }
-            Tab("Auditoría", systemImage: "checkmark.shield") { AuditSettings() }
-            Tab("Navegadores", systemImage: "globe") { BrowserSettings() }
-            Tab("Copias", systemImage: "clock.arrow.circlepath") { BackupSettings() }
-        }
-        .frame(width: 560, height: 480)
-    }
-}
-
-private struct GeneralSettings: View {
+struct GeneralSettings: View {
     @Environment(AppModel.self) private var model
     @State private var openLast = Preferences.openLastDatabase
     @State private var favicons = Preferences.showFavicons
@@ -297,58 +285,51 @@ private struct GeneralSettings: View {
     @State private var revertedTo: QuickSearchHotkey?
 
     var body: some View {
-        Form {
-            Section {
-                Toggle("Abrir la última base de datos al iniciar", isOn: $openLast)
-                Toggle("Abrir Hush al iniciar sesión en el Mac", isOn: $openAtLogin)
+        SettingsPage(title: L("General")) {
+            SettingsSection("Al abrir") {
+                SettingsToggle("Abrir la última base de datos al iniciar", isOn: $openLast)
+                SettingsToggle("Abrir Hush al iniciar sesión en el Mac", isOn: $openAtLogin)
             }
-            Section {
-                Picker("Búsqueda rápida desde cualquier app", selection: $hotkey) {
-                    ForEach(QuickSearchHotkey.allCases, id: \.self) { Text($0.label).tag($0) }
+
+            SettingsSection("Búsqueda rápida") {
+                SettingsRow("Búsqueda rápida desde cualquier app", detail: "Abre una ventanita para buscar y copiar una contraseña sin salir de lo que estás haciendo.") {
+                    SettingsMenu(title: L("Búsqueda rápida desde cualquier app"), selection: $hotkey,
+                                 options: QuickSearchHotkey.allCases.map { ($0, $0.label) }, width: 110)
+                }
+                SettingsRow("Atajos de teclado", detail: "Todos los atajos de Hush en una lista.") {
+                    Button("Ver atajos…") { showShortcuts = true }
+                        .buttonStyle(GButtonStyle(compact: true))
+                        .sheet(isPresented: $showShortcuts) { ShortcutsSheet() }
                 }
             } footer: {
                 if let hotkeyError {
-                    Text(hotkeyError).font(.ui(11)).foregroundStyle(Theme.red)
-                } else {
-                    Text("Abre una ventanita para buscar y copiar una contraseña sin salir de lo que estás haciendo.")
-                        .font(.ui(11)).foregroundStyle(Theme.textTertiary)
+                    Text(hotkeyError).foregroundStyle(Theme.red)
                 }
             }
-            Section {
-                Toggle("Mostrar el logo de la web de cada entrada", isOn: $favicons)
+
+            SettingsSection("Logos") {
+                SettingsToggle("Mostrar el logo de la web de cada entrada", detail: "Hush pide el logo directamente a cada web, sin pasar por otros servicios. Solo se envía el dominio, nunca tus datos.", isOn: $favicons)
                 if favicons {
-                    LabeledContent("Logos guardados") {
+                    SettingsRow("Logos guardados") {
                         Button("Borrar") { FaviconStore.shared.clearCache() }
+                            .buttonStyle(GButtonStyle(compact: true))
                     }
                 }
-            } footer: {
-                Text("Hush pide el logo directamente a cada web, sin pasar por otros servicios. Solo se envía el dominio, nunca tus datos.")
-                    .font(.ui(11)).foregroundStyle(Theme.textTertiary)
             }
-            Section("Atajos") {
-                LabeledContent("Atajos de teclado") {
-                    Button("Ver atajos…") { showShortcuts = true }
-                        .sheet(isPresented: $showShortcuts) { ShortcutsSheet() }
-                }
-            }
-            Section("Bases de datos") {
+
+            SettingsSection("Bases de datos") {
                 if model.recents.isEmpty {
-                    Text("Ninguna").foregroundStyle(Theme.textSecondary)
+                    SettingsRow("Ninguna")
                 }
                 ForEach(model.recents, id: \.self) { url in
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(url.deletingPathExtension().lastPathComponent)
-                            Text(url.deletingLastPathComponent().path(percentEncoded: false).replacingOccurrences(of: NSHomeDirectory(), with: "~"))
-                                .font(.ui(11)).foregroundStyle(Theme.textTertiary).lineLimit(1).truncationMode(.middle)
-                        }
-                        Spacer()
+                    SettingsRow(verbatim: url.deletingPathExtension().lastPathComponent,
+                                detail: url.deletingLastPathComponent().path(percentEncoded: false).replacingOccurrences(of: NSHomeDirectory(), with: "~")) {
                         Button("Quitar") { model.removeRecent(url) }
+                            .buttonStyle(GButtonStyle(compact: true))
                     }
                 }
             }
         }
-        .formStyle(.grouped)
         .onChange(of: openLast) { _, v in Preferences.openLastDatabase = v }
         .onChange(of: hotkey) { _, v in
             guard v != revertedTo else { revertedTo = nil; return }  // Es la vuelta atrás de abajo: se mantiene el aviso.
@@ -377,7 +358,7 @@ private struct GeneralSettings: View {
     }
 }
 
-private struct SecuritySettings: View {
+struct SecuritySettings: View {
     @Environment(AppModel.self) private var model
     @State private var autoLock = Preferences.autoLockMinutes
     @State private var clipboard = Preferences.clipboardSeconds
@@ -386,43 +367,30 @@ private struct SecuritySettings: View {
     @State private var lockOnSleep = Preferences.lockOnSleep
 
     var body: some View {
-        Form {
-            Section("Bloqueo") {
-                Picker("Bloquear si no usas el Mac durante", selection: $autoLock) {
-                    Text("1 minuto").tag(1)
-                    Text("5 minutos").tag(5)
-                    Text("15 minutos").tag(15)
-                    Text("1 hora").tag(60)
-                    Text("Nunca").tag(0)
+        SettingsPage(title: L("Seguridad")) {
+            SettingsSection("Bloqueo") {
+                SettingsRow("Bloquear si no usas el Mac durante") {
+                    SettingsMenu(title: L("Bloquear si no usas el Mac durante"), selection: $autoLock, options: [(1, L("1 minuto")), (5, L("5 minutos")), (15, L("15 minutos")), (60, L("1 hora")), (0, L("Nunca"))])
                 }
-                Toggle("Bloquear al dormir o bloquear la pantalla", isOn: $lockOnSleep)
-                Picker("Borrar el portapapeles tras", selection: $clipboard) {
-                    Text("15 segundos").tag(15)
-                    Text("30 segundos").tag(30)
-                    Text("1 minuto").tag(60)
-                    Text("Nunca").tag(0)
+                SettingsToggle("Bloquear al dormir o bloquear la pantalla", isOn: $lockOnSleep)
+                SettingsRow("Borrar el portapapeles tras", detail: "Lo que copias de Hush se borra solo pasado este tiempo.") {
+                    SettingsMenu(title: L("Borrar el portapapeles tras"), selection: $clipboard, options: [(15, L("15 segundos")), (30, L("30 segundos")), (60, L("1 minuto")), (0, L("Nunca"))])
                 }
             }
-            Section {
-                Toggle("Recordar la contraseña maestra con Touch ID", isOn: $touchID)
+
+            SettingsSection("Touch ID") {
+                SettingsToggle("Recordar la contraseña maestra con Touch ID", isOn: $touchID)
                     .disabled(!QuickUnlock.isAvailable)
-                Picker("Pedir la contraseña maestra cada", selection: $masterDays) {
-                    Text("Nunca").tag(0)
-                    Text("7 días").tag(7)
-                    Text("14 días").tag(14)
-                    Text("30 días").tag(30)
+                SettingsRow("Pedir la contraseña maestra cada") {
+                    SettingsMenu(title: L("Pedir la contraseña maestra cada"), selection: $masterDays, options: [(0, L("Nunca")), (7, L("7 días")), (14, L("14 días")), (30, L("30 días"))])
                 }
                 .disabled(!touchID)
-            } header: {
-                Text("Touch ID")
             } footer: {
                 Text(QuickUnlock.isAvailable
                      ? "La clave se guarda cifrada en el Secure Enclave del Mac y solo se abre con tu huella. Si cambias las huellas, se pide de nuevo la contraseña."
                      : "Este Mac no tiene Touch ID disponible.")
-                    .foregroundStyle(Theme.textSecondary)
             }
         }
-        .formStyle(.grouped)
         .onChange(of: autoLock) { _, v in Preferences.autoLockMinutes = v }
         .onChange(of: clipboard) { _, v in Preferences.clipboardSeconds = v }
         .onChange(of: lockOnSleep) { _, v in Preferences.lockOnSleep = v }
@@ -435,52 +403,46 @@ private struct SecuritySettings: View {
     }
 }
 
-private struct BackupSettings: View {
+struct BackupSettings: View {
     var body: some View {
-        Form {
-            Section {
-                Text("Antes de cada guardado se copia la versión anterior del archivo. Se guardan las 30 últimas de cada base de datos, fuera de iCloud.")
-                    .foregroundStyle(Theme.textSecondary)
-                LabeledContent("Carpeta") {
+        SettingsPage(title: L("Copias")) {
+            SettingsSection("Copias de seguridad") {
+                SettingsRow("Copia antes de cada guardado", detail: "Antes de cada guardado se copia la versión anterior del archivo. Se guardan las 30 últimas de cada base de datos, fuera de iCloud.") {
                     Button("Abrir en Finder") {
                         let dir = BackupStore.default.directory
                         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
                         NSWorkspace.shared.open(dir)
                     }
+                    .buttonStyle(GButtonStyle(compact: true))
                 }
             }
         }
-        .formStyle(.grouped)
     }
 }
 
-private struct AppearanceSettings: View {
+struct AppearanceSettings: View {
     @Environment(AppModel.self) private var model
     @State private var mode = Preferences.appearance
     @State private var hideDock = Preferences.hideDockIcon
 
     var body: some View {
         @Bindable var model = model
-        Form {
-            Section("Tema") {
-                Picker("Apariencia", selection: $mode) {
-                    ForEach(AppearanceMode.allCases, id: \.self) { Text($0.label).tag($0) }
+        SettingsPage(title: L("Apariencia")) {
+            SettingsSection("Colores") {
+                SettingsRow("Tema", detail: "Claro u oscuro. «Sistema» sigue el ajuste del Mac.") {
+                    SettingsMenu(title: L("Tema"), selection: $mode, options: AppearanceMode.allCases.map { ($0, $0.label) })
                 }
-                .pickerStyle(.segmented)
             }
-            Section {
-                Toggle("Icono en la barra de menús", isOn: $model.menuBarIcon)
+
+            SettingsSection("Ventana") {
+                SettingsToggle("Icono en la barra de menús", isOn: $model.menuBarIcon)
                     .disabled(hideDock)
-                Toggle("Ocultar el icono del Dock", isOn: $hideDock)
-                Toggle("Mantener la ventana encima de todo", isOn: $model.alwaysOnTop)
-            } header: {
-                Text("Ventana")
+                SettingsToggle("Ocultar el icono del Dock", isOn: $hideDock)
+                SettingsToggle("Mantener la ventana encima de todo", isOn: $model.alwaysOnTop)
             } footer: {
                 Text(hideDock ? "Sin icono en el Dock, Hush se abre desde la barra de menús o con el atajo de búsqueda rápida." : "Con el icono de la barra de menús, cerrar la ventana no cierra Hush.")
-                    .font(.ui(11)).foregroundStyle(Theme.textTertiary)
             }
         }
-        .formStyle(.grouped)
         .onChange(of: mode) { _, v in
             Preferences.appearance = v
             AppModel.applyAppearance(v)
@@ -493,42 +455,39 @@ private struct AppearanceSettings: View {
     }
 }
 
-private struct AuditSettings: View {
+struct AuditSettings: View {
     @Environment(AppModel.self) private var model
     @State private var breaches = Preferences.checkBreaches
     @State private var twoFactor = Preferences.check2FA
     @State private var simpleLoginKey = SimpleLogin.apiKey ?? ""
+    @FocusState private var keyFocused: Bool
 
     var body: some View {
-        Form {
-            Section {
-                Toggle("Comprobar si las contraseñas han salido en filtraciones", isOn: $breaches)
-            } footer: {
-                Text("Usa Have I Been Pwned. Tu contraseña nunca sale del Mac: solo se envían los 5 primeros caracteres de su huella cifrada y la comparación se hace aquí.")
-                    .font(.ui(11)).foregroundStyle(Theme.textTertiary)
+        SettingsPage(title: L("Auditoría")) {
+            SettingsSection("Revisiones") {
+                SettingsToggle("Comprobar si las contraseñas han salido en filtraciones",
+                               detail: "Usa Have I Been Pwned. Tu contraseña nunca sale del Mac: solo se envían los 5 primeros caracteres de su huella cifrada y la comparación se hace aquí.",
+                               isOn: $breaches)
+                SettingsToggle("Avisar de webs que permiten 2FA y no lo tienes",
+                               detail: "Se descarga una vez por semana la lista pública de 2fa.directory. No se envía nada tuyo.",
+                               isOn: $twoFactor)
             }
-            Section {
-                Toggle("Avisar de webs que permiten 2FA y no lo tienes", isOn: $twoFactor)
-            } footer: {
-                Text("Se descarga una vez por semana la lista pública de 2fa.directory. No se envía nada tuyo.")
-                    .font(.ui(11)).foregroundStyle(Theme.textTertiary)
-            }
-            Section {
-                SecureField("Clave de la API", text: $simpleLoginKey)
-                    .onSubmit { SimpleLogin.apiKey = simpleLoginKey }
-                HStack {
-                    Spacer()
+
+            SettingsSection("Alias de email (SimpleLogin)", footer: "Con la clave, el editor muestra un botón @ junto al usuario para crear un email distinto para cada web. La clave se guarda en el llavero del Mac. La sacas en app.simplelogin.io → API Keys.") {
+                HStack(spacing: 10) {
+                    GField(focused: keyFocused) {
+                        SecureField("Clave de la API", text: $simpleLoginKey)
+                            .focused($keyFocused)
+                            .onSubmit { SimpleLogin.apiKey = simpleLoginKey }
+                    }
                     Button("Guardar clave") { SimpleLogin.apiKey = simpleLoginKey }
+                        .buttonStyle(GButtonStyle(compact: true))
                         .disabled(simpleLoginKey == (SimpleLogin.apiKey ?? ""))
                 }
-            } header: {
-                Text("Alias de email (SimpleLogin)")
-            } footer: {
-                Text("Con la clave, el editor muestra un botón @ junto al usuario para crear un email distinto para cada web. La clave se guarda en el llavero del Mac. La sacas en app.simplelogin.io → API Keys.")
-                    .font(.ui(11)).foregroundStyle(Theme.textTertiary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
             }
         }
-        .formStyle(.grouped)
         .onChange(of: breaches) { _, v in
             Preferences.checkBreaches = v
             if v { model.scheduleAuditChecks() } else { AuditServices.shared.reset() }
