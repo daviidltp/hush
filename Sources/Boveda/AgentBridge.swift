@@ -16,6 +16,9 @@ import Security
 /// - No desbloquea solo ni alarga el bloqueo automático: si Hush se bloquea, los agentes dejan de leer.
 /// - Cada vez que un agente va a usar una contraseña o un campo protegido (hush_fill, hush_secret) te pide Touch ID,
 ///   con el nombre del agente y de la cuenta. Vale 10 minutos para ese agente y esa cuenta.
+/// - Pueden crear entradas (hush_save, en el grupo «Agentes»), cambiarlas (hush_update) y mandarlas a la papelera
+///   (hush_delete) sin ver lo secreto: lo secreto y los adjuntos los lee Hush de archivos. Cada escritura pide Touch ID
+///   aparte, nunca se elimina nada del todo y cada cambio deja la versión anterior en el historial.
 /// - Cada lectura queda apuntada (sin la contraseña) en Ajustes → Agentes.
 @MainActor
 final class AgentBridge {
@@ -33,6 +36,8 @@ final class AgentBridge {
     /// Usos aprobados: «agente|entrada|campo» → hasta cuándo vale (10 minutos).
     private var grants: [String: Date] = [:]
     private var confirming: Set<String> = []
+    /// Agentes con un Touch ID de escritura abierto (uno cada vez).
+    private var writing: Set<String> = []
     static let grantLifetime: TimeInterval = 600
 
     // MARK: Arranque
@@ -257,9 +262,227 @@ final class AgentBridge {
                 return ["path": path, "expires_in_seconds": Int(Self.handOverLifetime), "single_use": true]
             }
             return ["error": "not-found"]
+        case "save": return await create(message, from: agent, model: model)
+        case "update": return await update(message, from: agent, model: model)
+        case "delete": return await delete(message, from: agent, model: model)
         default:
             return ["error": "bad-request"]
         }
+    }
+
+    // MARK: Crear, cambiar y borrar
+
+    /// Grupo donde van las entradas que crean los agentes (se crea la primera vez).
+    static var savedGroupName: String { L("Agentes") }
+
+    /// Lo que un agente quiere poner en una entrada. Lo secreto (contraseña, campos protegidos) y los adjuntos nunca
+    /// llegan en el mensaje: el agente da rutas de archivos y los lee Hush, así no pasan por la conversación.
+    private struct Changes {
+        var text: [String: String] = [:]      // campos estándar: título, usuario, web, notas
+        var plain: [String: String] = [:]
+        var secrets: [String: String] = [:]   // incluye la contraseña
+        var attachments: [(String, Data)] = []
+        var remove: [String] = []
+
+        var isEmpty: Bool { text.isEmpty && plain.isEmpty && secrets.isEmpty && attachments.isEmpty && remove.isEmpty }
+
+        /// Resumen para el aviso de Touch ID, p. ej. «Mac (contraseña, 1 archivo)».
+        func describe(_ title: String) -> String {
+            var parts: [String] = []
+            if secrets[FieldKey.password] != nil { parts.append(L("contraseña")) }
+            if attachments.count == 1 { parts.append(L("1 archivo")) } else if attachments.count > 1 { parts.append(L("\(attachments.count) archivos")) }
+            return parts.isEmpty ? title : "\(title) (\(parts.joined(separator: ", ")))"
+        }
+
+        func apply(to entry: inout KDBX.Entry) {
+            for (key, value) in text { entry.set(key, value) }
+            for key in remove { entry.remove(key) }
+            for (key, value) in plain { entry.set(key, value, protected: false) }
+            for (key, value) in secrets { entry.set(key, value, protected: true) }
+        }
+    }
+
+    private struct WriteFailure: Error { let code: String; init(_ code: String) { self.code = code } }
+
+    /// Nombres en inglés para los campos de las tarjetas, que en el archivo van en español.
+    private static let cardAliases = ["holder": CardField.holder, "number": CardField.number,
+                                      "expiry": CardField.expiry, "expiration": CardField.expiry, "cvv": CardField.cvv, "pin": CardField.pin]
+
+    /// Valida el mensaje y lee los archivos (fuera del hilo principal) antes de pedir nada al usuario.
+    private func readChanges(_ message: [String: Any], kind: EntryKind) async -> Result<Changes, WriteFailure> {
+        func fieldName(_ raw: String) throws(WriteFailure) -> String {
+            let name = raw.trimmingCharacters(in: .whitespaces)
+            let resolved = kind == .card ? Self.cardAliases[name.lowercased()] ?? name : name
+            guard !resolved.isEmpty, resolved.count <= 200, !AgentAccess.isInternalField(resolved) else { throw WriteFailure("bad-field-\(raw)") }
+            return resolved
+        }
+        var changes = Changes()
+        var files: [(key: String, path: String)] = []
+        var attachmentPaths: [String] = []
+        do throws(WriteFailure) {
+            for (key, field, limit) in [("title", FieldKey.title, 1024), ("username", FieldKey.userName, 1024), ("url", FieldKey.url, 4096), ("notes", FieldKey.notes, 65536)] {
+                guard let value = message[key] as? String else { continue }
+                changes.text[field] = String((key == "notes" ? value : value.trimmingCharacters(in: .whitespacesAndNewlines)).prefix(limit))
+            }
+            if changes.text[FieldKey.title]?.isEmpty == true { throw WriteFailure("missing-title") }
+            for (key, value) in message["fields"] as? [String: Any] ?? [:] {
+                guard let value = value as? String else { continue }
+                changes.plain[try fieldName(key)] = String(value.prefix(65536))
+            }
+            if let path = message["password_file"] as? String, !path.isEmpty { files.append((FieldKey.password, path)) }
+            for (key, value) in message["secret_fields"] as? [String: Any] ?? [:] {
+                guard let path = value as? String, !path.isEmpty else { continue }
+                files.append((try fieldName(key), path))
+            }
+            for key in message["remove_fields"] as? [Any] ?? [] {
+                guard let key = key as? String else { continue }
+                changes.remove.append(try fieldName(key))
+            }
+            attachmentPaths = (message["attachments"] as? [Any] ?? []).compactMap { $0 as? String }
+            let keys = Array(changes.plain.keys) + files.map(\.key)
+            guard Set(keys).count == keys.count, Set(keys).isDisjoint(with: changes.remove), attachmentPaths.count <= 20 else { throw WriteFailure("bad-request") }
+        } catch { return .failure(error) }
+
+        let read = await Task.detached(priority: .userInitiated) { () -> Result<([String: String], [(String, Data)]), WriteFailure> in
+            do throws(WriteFailure) {
+                var secrets: [String: String] = [:]
+                for file in files {
+                    let data = try Self.readFile(file.path, limit: 64 * 1024)
+                    guard var value = String(data: data, encoding: .utf8) else { throw WriteFailure("not-text-\(file.path)") }
+                    if value.hasSuffix("\r\n") { value.removeLast() } else if value.hasSuffix("\n") { value.removeLast() }
+                    guard !value.isEmpty else { throw WriteFailure("empty-file-\(file.path)") }
+                    secrets[file.key] = value
+                }
+                var attachments: [(String, Data)] = []
+                for path in attachmentPaths {
+                    attachments.append((URL(fileURLWithPath: path).lastPathComponent, try Self.readFile(path, limit: AppModel.attachmentLimit)))
+                }
+                return .success((secrets, attachments))
+            } catch { return .failure(error) }
+        }.value
+        switch read {
+        case let .success((secrets, attachments)):
+            changes.secrets = secrets
+            changes.attachments = attachments
+            return .success(changes)
+        case let .failure(failure): return .failure(failure)
+        }
+    }
+
+    /// Lee un archivo normal (no carpetas, tuberías ni dispositivos) con un límite de tamaño.
+    nonisolated private static func readFile(_ path: String, limit: Int) throws(WriteFailure) -> Data {
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true
+        else { throw WriteFailure("unreadable-\(path)") }
+        guard (values.fileSize ?? 0) <= limit else { throw WriteFailure("too-big-\(path)") }
+        guard let data = try? Data(contentsOf: url) else { throw WriteFailure("unreadable-\(path)") }
+        return data
+    }
+
+    /// Touch ID para cada cambio, sin los 10 minutos de gracia de los usos: cada escritura se aprueba aparte.
+    private func confirmWrite(_ agent: Agent, reason: String) async -> [String: Any]? {
+        guard !writing.contains(agent.key) else { return ["error": "pending"] }
+        writing.insert(agent.key)
+        defer { writing.remove(agent.key) }
+        NSApp.activate()
+        let context = LAContext()
+        let ok = await withCheckedContinuation { continuation in
+            context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in continuation.resume(returning: ok) }
+        }
+        return ok ? nil : ["error": "write-denied"]
+    }
+
+    /// La entrada que un agente quiere cambiar o borrar: tiene que poder verla y estar en la base activa.
+    private func writable(_ message: [String: Any], model: AppModel) -> Result<(Vault, KDBX.Entry), WriteFailure> {
+        guard let text = message["id"] as? String, let id = UUID(uuidString: text) else { return .failure(WriteFailure("not-found")) }
+        for vault in model.openVaults where vault.isVisibleToAgents(id) {
+            guard let entry = vault.locate(id)?.entry else { continue }
+            guard vault.url == model.vault?.url else { return .failure(WriteFailure("other-vault-\(vault.name)")) }
+            return .success((vault, entry))
+        }
+        return .failure(WriteFailure("not-found"))
+    }
+
+    /// Crea una entrada nueva (inicio de sesión, nota, tarjeta…) en el grupo «Agentes» de la base activa.
+    private func create(_ message: [String: Any], from agent: Agent, model: AppModel) async -> [String: Any] {
+        guard let active = model.vault else { return ["error": "locked"] }
+        let kindName = (message["kind"] as? String ?? "login").lowercased()
+        guard let kind = EntryKind(rawValue: kindName) else { return ["error": "unknown-kind-\(kindName)"] }
+        guard let title = (message["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else { return ["error": "missing-title"] }
+        let changes: Changes
+        switch await readChanges(message, kind: kind) {
+        case let .success(value): changes = value
+        case let .failure(failure): return ["error": failure.code]
+        }
+        // macOS lo muestra como «La app Hush está intentando <esto>».
+        let reason = L("guardar «\(changes.describe(title))», que te pasa «\(agent.name)», en el grupo «\(Self.savedGroupName)»")
+        if let refused = await confirmWrite(agent, reason: reason) { return refused }
+        // Mientras esperaba el Touch ID se pudo bloquear o cambiar de base.
+        guard model.vault?.url == active.url, !model.changingCredentials else { return ["error": "busy"] }
+
+        var entry = KDBX.Entry.make(title: title)
+        entry.setKind(kind)
+        changes.apply(to: &entry)
+        let id = entry.uuid
+        model.mutate { vault in
+            let group = vault.root.groups.first { $0.name == Self.savedGroupName }?.uuid
+                ?? vault.addGroup(named: Self.savedGroupName, to: vault.root.uuid)
+            vault.addEntry(entry, to: group)
+            for (name, data) in changes.attachments { vault.addAttachment(named: name, data: data, to: id) }
+        }
+        guard model.vault?.locate(id) != nil else { return ["error": "busy"] }
+        return await finish(agent, log: L("Creada: \(title)"), vault: active, model: model,
+                            reply: ["id": id.uuidString, "kind": kind.rawValue, "group": Self.savedGroupName])
+    }
+
+    /// Cambia una entrada que el agente puede ver. La versión anterior queda en su historial.
+    private func update(_ message: [String: Any], from agent: Agent, model: AppModel) async -> [String: Any] {
+        let vault: Vault, entry: KDBX.Entry
+        switch writable(message, model: model) {
+        case let .success(found): (vault, entry) = found
+        case let .failure(failure): return ["error": failure.code]
+        }
+        let changes: Changes
+        switch await readChanges(message, kind: entry.kind) {
+        case let .success(value): changes = value
+        case let .failure(failure): return ["error": failure.code]
+        }
+        guard !changes.isEmpty else { return ["error": "nothing-to-change"] }
+        let reason = L("cambiar «\(changes.describe(entry.title))» como te pide «\(agent.name)» (la versión anterior queda en el historial)")
+        if let refused = await confirmWrite(agent, reason: reason) { return refused }
+        guard model.vault?.url == vault.url, model.vault?.locate(entry.uuid) != nil, !model.changingCredentials else { return ["error": "busy"] }
+        let id = entry.uuid
+        let before = model.revision
+        model.mutate { vault in
+            vault.updateEntry(id) { changes.apply(to: &$0) }
+            for (name, data) in changes.attachments { vault.addAttachment(named: name, data: data, to: id) }
+        }
+        guard model.revision != before else { return ["error": "busy"] }
+        return await finish(agent, log: L("Cambiada: \(entry.title)"), vault: vault, model: model, reply: ["id": id.uuidString, "updated": true])
+    }
+
+    /// Manda una entrada a la papelera (nunca la elimina del todo: siempre se puede recuperar).
+    private func delete(_ message: [String: Any], from agent: Agent, model: AppModel) async -> [String: Any] {
+        let vault: Vault, entry: KDBX.Entry
+        switch writable(message, model: model) {
+        case let .success(found): (vault, entry) = found
+        case let .failure(failure): return ["error": failure.code]
+        }
+        guard vault.usesRecycleBin else { return ["error": "bin-disabled"] }
+        if let refused = await confirmWrite(agent, reason: L("mover «\(entry.title)» a la papelera como te pide «\(agent.name)»")) { return refused }
+        guard model.vault?.url == vault.url, model.vault?.isVisibleToAgents(entry.uuid) == true, !model.changingCredentials else { return ["error": "busy"] }
+        model.mutate { $0.deleteEntry(entry.uuid) }
+        guard model.vault?.isInRecycleBin(entry.uuid) == true else { return ["error": "busy"] }
+        return await finish(agent, log: L("A la papelera: \(entry.title)"), vault: vault, model: model,
+                            reply: ["id": entry.uuid.uuidString, "moved_to_recycle_bin": true])
+    }
+
+    private func finish(_ agent: Agent, log: String, vault: Vault, model: AppModel, reply: [String: Any]) async -> [String: Any] {
+        model.noteActivity()
+        Self.record(agent, title: log, vault: vault.name)
+        // Se espera a que esté escrito (y comprobado) en el archivo. Si falla, Hush avisa y lo pone a salvo como siempre.
+        await model.flushSaves()
+        return reply.merging(["vault": vault.name, "saved": !model.unsavedURLs.contains(vault.url)]) { $1 }
     }
 
     /// Pide Touch ID antes de que un agente use un secreto, salvo que ya lo aprobaras hace menos de 10 minutos.

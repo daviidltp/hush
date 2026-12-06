@@ -102,6 +102,18 @@ func ask(_ request: [String: Any]) -> [String: Any] {
 
 // MARK: Herramientas MCP
 
+/// Campos que comparten hush_save y hush_update.
+let writeProperties: [String: Any] = [
+    "title": ["type": "string", "description": "Entry name, e.g. \"App Store Connect API\"."],
+    "username": ["type": "string", "description": "Username or email (not secret)."],
+    "url": ["type": "string", "description": "Website or service URL."],
+    "notes": ["type": "string", "description": "Notes (not secret), e.g. key id or issuer id. For a secure note with secret text, use secret_fields instead."],
+    "password_file": ["type": "string", "description": "Path of a file whose contents are the password. A final newline is ignored."],
+    "secret_fields": ["type": "object", "additionalProperties": ["type": "string"], "description": "Protected custom fields: field name → path of the file holding the value, e.g. {\"API key\": \"/path/to/file\"}."],
+    "fields": ["type": "object", "additionalProperties": ["type": "string"], "description": "Non-secret custom fields: field name → value."],
+    "attachments": ["type": "array", "items": ["type": "string"], "description": "Paths of files to attach as they are (e.g. AuthKey_ABC123.p8)."],
+]
+
 let tools: [[String: Any]] = [
     [
         "name": "hush_search",
@@ -145,6 +157,38 @@ let tools: [[String: Any]] = [
         ],
     ],
     [
+        "name": "hush_save",
+        "description": "Create a NEW entry in Hush (in its \"Agents\" group of the open vault) without seeing its secrets: a login, an API key, a secure note, a card, or a key/certificate file (.p8, .pem, .p12…). Secrets never go in the arguments: pass the PATH of a file that holds each one (for example the file from a secure secret prompt) and Hush reads it itself. Files to keep go in `attachments` by path (up to 20 MB each). The user confirms every save with Touch ID, so the call may wait for them. Once it returns an id you may delete the original files if the user wants them gone. Never print or read the secret files yourself.",
+        "inputSchema": [
+            "type": "object",
+            "properties": writeProperties.merging([
+                "kind": ["type": "string", "enum": ["login", "note", "card"], "description": "Entry type (default login). For a card use fields holder and expiry (MM/YY) and secret_fields number, cvv and pin."],
+            ]) { $1 },
+            "required": ["title"],
+        ],
+    ],
+    [
+        "name": "hush_update",
+        "description": "Change an existing entry you can see (id from hush_search): any of title, username, url, notes, password, custom fields, add attachments or remove custom fields. Only the arguments you pass change. Secrets go as file paths, like in hush_save. Hush keeps the previous version in the entry's history, so the user can undo it. The user confirms every change with Touch ID.",
+        "inputSchema": [
+            "type": "object",
+            "properties": writeProperties.merging([
+                "id": ["type": "string", "description": "Entry id from hush_search."],
+                "remove_fields": ["type": "array", "items": ["type": "string"], "description": "Names of custom fields to remove."],
+            ]) { $1 },
+            "required": ["id"],
+        ],
+    ],
+    [
+        "name": "hush_delete",
+        "description": "Move an entry you can see to the recycle bin (id from hush_search). Nothing is ever deleted for good: the user can restore it from the recycle bin. The user confirms with Touch ID. Only do this when the user asked for it.",
+        "inputSchema": [
+            "type": "object",
+            "properties": ["id": ["type": "string", "description": "Entry id from hush_search."]],
+            "required": ["id"],
+        ],
+    ],
+    [
         "name": "hush_unlock",
         "description": "If Hush is locked, ask the user to unlock it (Touch ID prompt on their Mac). Returns once it is unlocked or the user cancels.",
         "inputSchema": ["type": "object", "properties": [String: Any]()],
@@ -168,6 +212,19 @@ func explain(_ error: String) -> String {
     case "empty": return "That secret is empty in Hush."
     case "secret-failed": return "Hush could not hand over the secret. Try again."
     case let code where code.hasPrefix("unknown-field-"): return "This entry lacks a field named \"\(code.dropFirst(14))\". Use hush_get to see its hidden_fields."
+    case "write-denied": return "The user did not approve this change. Do not retry unless the user asks you to."
+    case "nothing-to-change": return "Nothing to change: pass at least one field, file or attachment."
+    case "bin-disabled": return "This vault has its recycle bin turned off, so Hush will not delete from it (it would be permanent). Ask the user to delete it themselves."
+    case "bad-request": return "Invalid arguments (a field given twice, both set and removed, or more than 20 attachments)."
+    case let code where code.hasPrefix("unknown-kind-"): return "Unknown kind \"\(code.dropFirst(13))\". Use login, note or card."
+    case let code where code.hasPrefix("other-vault-"): return "That entry is in another open vault (\(code.dropFirst(12))). Ask the user to switch to it in Hush, then try again."
+    case "missing-title": return "Give the entry a title."
+    case let code where code.hasPrefix("bad-field-"): return "\"\(code.dropFirst(10))\" cannot be used as a custom field name (it is reserved or empty). Use title, username, url, notes and password_file for the standard fields."
+    case let code where code.hasPrefix("unreadable-"): return "Hush could not read a regular file at \(code.dropFirst(11)). Check the path (use an absolute path)."
+    case let code where code.hasPrefix("too-big-"): return "\(code.dropFirst(8)) is too big (secrets up to 64 KB, attachments up to 20 MB)."
+    case let code where code.hasPrefix("not-text-"): return "\(code.dropFirst(9)) is not text. Pass binary files (keys, certificates) as attachments instead."
+    case let code where code.hasPrefix("empty-file-"): return "\(code.dropFirst(11)) is empty."
+    case "busy": return "Hush was busy (locked, switched vault or changing its master password) and did not save. Try again."
     case "timeout": return "The browser did not answer in time. Reload the login page and call hush_fill again."
     case "insecure-page": return "The page is not encrypted (http), so Hush will not fill the password there."
     default: return "Hush answered: \(error)."
@@ -181,6 +238,21 @@ func callTool(_ name: String, _ arguments: [String: Any]) -> (text: String, isEr
     case "hush_get": request = ["type": "get", "id": arguments["id"] as? String ?? ""]
     case "hush_fill": request = ["type": "fill", "id": arguments["id"] as? String ?? ""]
     case "hush_secret": request = ["type": "secret", "id": arguments["id"] as? String ?? "", "field": arguments["field"] as? String ?? ""]
+    case "hush_save", "hush_update":
+        // Las rutas relativas son de la carpeta del agente, no de la app.
+        let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+        func absolute(_ path: String) -> String {
+            let expanded = (path as NSString).expandingTildeInPath
+            return expanded.hasPrefix("/") ? expanded : cwd.appending(path: expanded).standardized.path
+        }
+        request = ["type": name == "hush_save" ? "save" : "update"]
+        for key in ["id", "kind", "title", "username", "url", "notes"] { if let value = arguments[key] as? String { request[key] = value } }
+        if let path = arguments["password_file"] as? String, !path.isEmpty { request["password_file"] = absolute(path) }
+        request["secret_fields"] = (arguments["secret_fields"] as? [String: Any] ?? [:]).compactMapValues { ($0 as? String).map(absolute) }
+        request["fields"] = (arguments["fields"] as? [String: Any] ?? [:]).compactMapValues { $0 as? String }
+        request["attachments"] = (arguments["attachments"] as? [Any] ?? []).compactMap { ($0 as? String).map(absolute) }
+        request["remove_fields"] = (arguments["remove_fields"] as? [Any] ?? []).compactMap { $0 as? String }
+    case "hush_delete": request = ["type": "delete", "id": arguments["id"] as? String ?? ""]
     case "hush_unlock": request = ["type": "unlock"]
     default: return ("Unknown tool \(name).", true)
     }
@@ -212,7 +284,7 @@ func handle(_ message: [String: Any]) {
             "protocolVersion": version,
             "capabilities": ["tools": [String: Any]()],
             "serverInfo": ["name": "hush", "version": info],
-            "instructions": "Hush is the user's password manager. Use hush_search to find a login. To log in on a website, open its login page and call hush_fill: Hush types the username and password into the page, you never see the password. To use a password or API key anywhere else (terminal, scripts, ssh…), call hush_secret and read the pipe it returns only inside the command that needs it, never printing it. hush_get gives the username, current 2FA code and notes. Private entries are never returned.",
+            "instructions": "Hush is the user's password manager. Use hush_search to find a login. To log in on a website, open its login page and call hush_fill: Hush types the username and password into the page, you never see the password. To use a password or API key anywhere else (terminal, scripts, ssh…), call hush_secret and read the pipe it returns only inside the command that needs it, never printing it. hush_get gives the username, current 2FA code and notes. To create, change or delete entries (logins, API keys, notes, cards, key files like .p8) without seeing secrets, use hush_save, hush_update and hush_delete with file paths; the user confirms each with Touch ID and can always undo. Private entries are never returned.",
         ]])
     case "ping":
         send(["jsonrpc": "2.0", "id": id, "result": [String: Any]()])

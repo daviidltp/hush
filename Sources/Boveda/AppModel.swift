@@ -327,7 +327,7 @@ final class AppModel {
     nonisolated(unsafe) static weak var shared: AppModel?
 
     /// Sube con cada cambio local; una recarga que empezó antes se descarta.
-    private var revision = 0
+    private(set) var revision = 0
     /// Sube al bloquear o dormir; un desbloqueo que empezó antes no llega a abrir.
     private var unlockGeneration = 0
     private var lastActivity = Date()
@@ -1274,7 +1274,7 @@ final class AppModel {
     // MARK: Adjuntos
 
     /// Límite por archivo: todo el .kdbx se cifra y se carga en memoria, así que los adjuntos grandes lo hacen lento.
-    static let attachmentLimit = 20 * 1024 * 1024
+    nonisolated static let attachmentLimit = 20 * 1024 * 1024
 
     func addAttachments(_ urls: [URL], to entryID: UUID) {
         var accepted: [URL] = []
