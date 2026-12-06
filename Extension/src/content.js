@@ -80,11 +80,11 @@
     }
     if (auto.includes("username") || auto.includes("webauthn")) return true;
     if (pair(el).password) return true;
-    // Inicio de sesión en dos pasos: el usuario va solo y la contraseña llega después.
-    const form = el.form;
-    if (!form) return false;
-    const others = inputs(form).filter((input) => input !== el && textType(input));
-    return others.length === 0 && !form.querySelector("textarea, select");
+    // Inicio de sesión en dos pasos: el usuario va solo (en su formulario o, sin formulario, en la página) y la
+    // contraseña llega después.
+    const scope = scopeOf(el);
+    const others = inputs(scope).filter((input) => input !== el && textType(input) && input.type !== "hidden");
+    return others.length === 0 && ![...scope.querySelectorAll("textarea, select")].some(visible);
   }
 
   /// Usuario y contraseña del mismo formulario que el campo.
@@ -169,7 +169,7 @@
         box-sizing: border-box; background: var(--bg); color: var(--text); overflow: hidden; padding: 6px;
         border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow);
         font: 14px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-        -webkit-font-smoothing: antialiased; transform-origin: top left; }
+        -webkit-font-smoothing: antialiased; transform-origin: top left; overflow-y: auto; overscroll-behavior: contain; }
       .menu.in { animation: in .14s cubic-bezier(.2,.8,.2,1); }
       .menu.above { transform-origin: bottom left; }
       @keyframes in { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
@@ -221,9 +221,15 @@
     // Del ancho del campo, entre 300 y 420 px (antes de medir el menú).
     menu.style.width = `${Math.min(420, Math.max(300, rect.width))}px`;
     const below = rect.bottom + 6;
-    const fitsBelow = below + menu.offsetHeight < window.innerHeight || rect.top < menu.offsetHeight + 12;
+    const spaceBelow = window.innerHeight - below - 6;
+    const spaceAbove = rect.top - 12;
+    menu.style.maxHeight = "";
+    // Debajo si cabe (o si hay más sitio que encima); si no cabe en ninguno, con desplazamiento.
+    const fitsBelow = menu.offsetHeight <= spaceBelow || spaceBelow >= spaceAbove;
+    menu.style.maxHeight = `${Math.max(120, fitsBelow ? spaceBelow : spaceAbove)}px`;
     menu.classList.toggle("above", !fitsBelow);
     host.style.top = `${fitsBelow ? below : Math.max(6, rect.top - menu.offsetHeight - 6)}px`;
+    menu.querySelector(".on")?.scrollIntoView({ block: "nearest" });
     host.style.left = `${Math.max(6, Math.min(rect.left, window.innerWidth - menu.offsetWidth - 6))}px`;
   }
 
@@ -479,7 +485,8 @@
   /// Al enfocar un campo de login: el icono siempre y, si es claramente un inicio de sesión y está vacío, la lista.
   async function offer(field) {
     if (!(await showBadge(field))) return;
-    if (isOpen() || focusedInput() !== field || dismissed.has(field) || field.value) return;
+    // Un usuario ya escrito (o que recuerda la web) no impide abrirla; una contraseña escrita, sí.
+    if (isOpen() || focusedInput() !== field || dismissed.has(field) || (isPassword(field) && field.value)) return;
     if (!isClearLogin(field)) return;
     if (locked) {
       if (lockedOffered) return; // bloqueada, el aviso se abre solo una vez; luego, con el icono
@@ -587,7 +594,15 @@
   }, true);
 
   // Al volver a la pestaña con el campo aún enfocado: Hush puede haberse bloqueado entretanto.
-  window.addEventListener("focus", () => { if (badgeField) loadEntries(); });
+  window.addEventListener("focus", () => {
+    if (!badgeField) return;
+    loadEntries().then(() => {
+      if (!isOpen()) return;
+      if (!entries || (!locked && entries.length === 0)) return hide();
+      highlighted = -1; // la lista puede haber cambiado: nada elegido
+      render();
+    });
+  });
 
   const reposition = () => { place(); placeBadge(); };
   window.addEventListener("scroll", reposition, true);
