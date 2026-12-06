@@ -109,7 +109,7 @@ IGNORE_LINE = re.compile(r"appending(?:Path(?:Component)?)?\(|User-Agent|public 
                          r"^\s*case\s+\w+\s*=\s*\"|keyboardShortcut\(|info\[|userInfo:|"
                          r"column\(\[|\"yes\", \"sí\"")  # nombres de columnas de los CSV que se importan
 # Nombres propios y claves que no se traducen.
-IGNORE_TEXT = {"Hush", "Codex", "Chromium", "Vivaldi", "Comet", "Mozilla", "Waterfox", "Mastercard", "Email", "Authentication", "no-totp", "no-browser", "no-page", "no-field"}
+IGNORE_TEXT = {"Hush", "Codex", "Chromium", "Vivaldi", "Comet", "Mozilla", "Waterfox", "Mastercard", "Visa", "Discover", "Maestro", "Email", "Authentication", "no-totp", "no-browser", "no-page", "no-field"}
 
 
 def interpolations_as(body, replacement):
@@ -170,7 +170,7 @@ def audit():
             marked[place] = marked.get(place, 0) + 1
     found = 0
     for path in sorted(glob.glob(os.path.join(ROOT, "Sources", "*", "*.swift"))):
-        if path.endswith(("Wordlist.swift", "PublicSuffixData.swift")) or "/HushBridge/" in path:
+        if path.endswith(("Wordlist.swift", "PublicSuffixData.swift", "RelatedSitesData.swift")) or "/HushBridge/" in path:
             continue
         with open(path, encoding="utf-8") as f:
             lines = f.read().split("\n")

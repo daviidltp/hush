@@ -172,6 +172,8 @@ struct AppCommands: Commands {
                 .disabled(!unlocked)
             Button("Nueva tarjeta") { model.newEntry(.card) }
                 .disabled(!unlocked)
+            Button("Nueva identidad") { model.newEntry(.identity) }
+                .disabled(!unlocked)
             Button("Nueva nota segura") { model.newEntry(.note) }
                 .disabled(!unlocked)
             Button("Nuevo grupo") { model.requestNewGroup() }
@@ -199,6 +201,8 @@ struct AppCommands: Commands {
                 .disabled(!unlocked)
             Button("Guardar una copia como…") { model.saveCopyPanel() }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
+                .disabled(!unlocked)
+            Button("Combinar con otra base…") { model.mergeFromFilePanel() }
                 .disabled(!unlocked)
             Divider()
             Button("Importar contraseñas…") { model.importPasswords() }.disabled(!unlocked)

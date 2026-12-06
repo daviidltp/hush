@@ -260,7 +260,7 @@ struct EntryRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            EntryAvatar(title: entry.title, icon: model.icon(for: entry))
+            EntryIcon(entry: entry)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(entry.title.isEmpty ? "Sin título" : entry.title)
@@ -290,7 +290,10 @@ struct EntryRow: View {
 
     private var subtitle: String {
         switch entry.kind {
-        case .card: return "Tarjeta"
+        case .card:
+            let last4 = FormFill.cardSummary(entry, resolve: { model.vault?.resolve($0) ?? $0 }).last4
+            return last4.isEmpty ? "Tarjeta" : "•••• " + last4
+        case .identity: return entry.identitySubtitle(resolve: { model.vault?.resolve($0) ?? $0 })
         case .note: return "Nota segura"
         case .login: return entry.userName.isEmpty ? (URL(string: entry.url)?.host() ?? " ") : entry.userName
         }
@@ -448,7 +451,7 @@ struct FolderScreen: View {
                     ForEach(contents.folders, id: \.uuid) { folder in
                         let isBin = folder.uuid == model.vault?.recycleBinUUID
                         NavigationLink(value: FolderRoute.group(folder.uuid)) {
-                            FolderRow(symbol: isBin ? "trash" : "folder.fill", tint: Theme.textSecondary,
+                            FolderRow(symbol: isBin ? "trash.fill" : "folder.fill", tint: isBin ? Theme.textSecondary : Theme.iconBlue,
                                       title: isBin ? "Papelera" : folder.displayName, count: folder.allEntries().count)
                         }
                         .rowStyle()

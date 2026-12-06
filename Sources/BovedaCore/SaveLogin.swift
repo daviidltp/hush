@@ -7,27 +7,30 @@ public enum SaveLogin {
     public enum Decision: Equatable {
         /// Ya está en Hush con esa contraseña: no se pregunta nada.
         case known
-        /// Hay una entrada de esa web y ese usuario con otra contraseña.
-        case update(UUID)
+        /// Hay entradas de esa web que encajan, con otra contraseña: se ofrece actualizar (la primera,
+        /// la última que cambiaste; si hay varias, eliges).
+        case update([UUID])
         /// Cuenta nueva.
         case new
     }
 
-    /// Entradas de inicio de sesión de esa web con ese usuario (sin mirar la papelera).
-    public static func candidates(page: String, user: String, in vault: Vault) -> [KDBX.Entry] {
-        vault.root.allEntries(excluding: vault.excludedFromBrowsing).filter { entry in
-            entry.kind == .login
-                && vault.resolve(entry.userName).caseInsensitiveCompare(user) == .orderedSame
-                && BrowserMatch.matches(page: page, entry: entry, resolve: { vault.resolve($0) })
+    /// Entradas de inicio de sesión de esa web (sin mirar la papelera) que corresponden a lo que has escrito.
+    /// En un formulario de cambio de contraseña manda la contraseña actual (las webs no suelen pedir el usuario);
+    /// si no encaja ninguna, o no es un cambio, las de ese usuario. La más reciente primero.
+    public static func candidates(page: String, user: String, previous: String = "", in vault: Vault) -> [KDBX.Entry] {
+        let site = vault.root.allEntries(excluding: vault.excludedFromBrowsing).filter { entry in
+            entry.kind == .login && BrowserMatch.matches(page: page, entry: entry, resolve: { vault.resolve($0) })
         }
+        let password = { (entry: KDBX.Entry) in vault.resolve(entry.string(FieldKey.password)) }
+        var found = previous.isEmpty ? [] : site.filter { password($0) == previous }
+        if found.isEmpty { found = site.filter { vault.resolve($0.userName).caseInsensitiveCompare(user) == .orderedSame } }
+        return found.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
     }
 
-    public static func decide(page: String, user: String, password: String, in vault: Vault) -> Decision {
-        let found = candidates(page: page, user: user, in: vault)
+    public static func decide(page: String, user: String, password: String, previous: String = "", in vault: Vault) -> Decision {
+        let found = candidates(page: page, user: user, previous: previous, in: vault)
         if found.contains(where: { vault.resolve($0.string(FieldKey.password)) == password }) { return .known }
-        // Si hay varias, la que usaste o cambiaste por última vez.
-        let latest = found.max { ($0.modified ?? .distantPast) < ($1.modified ?? .distantPast) }
-        return latest.map { .update($0.uuid) } ?? .new
+        return found.isEmpty ? .new : .update(found.map(\.uuid))
     }
 
     /// Título propuesto: el dominio de la web («accounts.google.com» → «google.com»).

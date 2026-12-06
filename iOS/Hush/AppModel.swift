@@ -382,7 +382,9 @@ final class AppModel {
     }
 
     /// Guarda en segundo plano, de uno en uno. Si iOS manda la app al fondo, termina igualmente.
-    func save() {
+    /// `merging`: si el archivo cambió en otro dispositivo, se juntan las dos versiones (como en el Mac) y se
+    /// vuelve a guardar una vez; si aun así falla, el aviso de siempre.
+    func save(merging: Bool = true) {
         guard let snapshot = vault else { return }
         let previous = saveChain
         saving = true
@@ -405,6 +407,16 @@ final class AppModel {
             case let .failure(error):
                 guard self.vault?.url == snapshot.url else { return }
                 self.unsaved = true
+                if let error = error as? VaultError, error == .changedOnDisk, merging,
+                   let disk = try? await Task.detached(priority: .userInitiated, operation: { try Vault.open(url: snapshot.url, unlock: snapshot.unlock) }).value,
+                   var latest = self.vault, latest.url == snapshot.url {
+                    latest.merge(from: disk)
+                    latest.adoptSavedFingerprint(disk.diskFingerprint)
+                    self.vault = latest
+                    self.version += 1
+                    self.save(merging: false)
+                    return
+                }
                 if let error = error as? VaultError, error == .changedOnDisk {
                     self.alert = AlertMessage(title: "El archivo ha cambiado", message: "Se ha modificado desde otro dispositivo. Para no pisar esos cambios no se ha guardado. Recarga el archivo y vuelve a hacer el cambio.", reload: true)
                 } else {

@@ -111,7 +111,7 @@ struct EntryDetailView: View {
 
     private func header(_ entry: KDBX.Entry, group: KDBX.Group) -> some View {
         VStack(spacing: 6) {
-            EntryAvatar(title: entry.title, icon: model.icon(for: entry), size: 68)
+            EntryIcon(entry: entry, size: 68)
                 .padding(.bottom, 6)
             Text(entry.title.isEmpty ? "Sin título" : entry.title)
                 .font(.title2.weight(.bold))
@@ -131,16 +131,16 @@ struct EntryDetailView: View {
         let totp = TOTP.from(entry)
         let rows: [FieldRow.Model] = {
             var list: [FieldRow.Model] = []
-            if entry.kind == .card {
-                for key in CardField.all where !entry.string(key).isEmpty {
-                    list.append(.init(label: key, value: entry.string(key), secret: CardField.secret.contains(key)))
+            if entry.kind == .card || entry.kind == .identity {
+                for key in entry.kind.fieldKeys where !entry.string(key).isEmpty {
+                    list.append(.init(label: KDBX.Entry.label(for: key), value: resolve(entry.string(key)), secret: entry.kind.secretKeys.contains(key)))
                 }
             }
             if !entry.userName.isEmpty { list.append(.init(label: "Usuario", value: resolve(entry.userName))) }
             if !password.isEmpty { list.append(.init(label: "Contraseña", value: password, secret: true, strength: true)) }
             return list
         }()
-        let custom = entry.customFields.filter { entry.kind != .card || !CardField.all.contains($0.key) }
+        let custom = entry.customFields.filter { !entry.kind.fieldKeys.contains($0.key) }
 
         if !rows.isEmpty || totp != nil || !entry.url.isEmpty {
             Card {

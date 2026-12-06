@@ -109,6 +109,29 @@ async function call(type, payload = {}, timeout = 10000) {
   });
 }
 
+/// Favicon de la pestaña como data: URL, para el menú del campo. Sale de la caché del navegador (ya lo cargó para
+/// la pestaña), sin cookies, y la web no puede detectar la extensión por sus archivos.
+const iconCache = new Map();
+async function siteIcon(tab) {
+  const source = tab?.favIconUrl;
+  if (!source || !/^(https:|data:image\/)/.test(source)) return null;
+  if (iconCache.has(source)) return iconCache.get(source);
+  let icon = null;
+  try {
+    const response = await fetch(source, { cache: "force-cache", credentials: "omit" });
+    const type = response.headers.get("content-type") || "";
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (response.ok && (type.startsWith("image/") || source.startsWith("data:")) && bytes.length < 65536) {
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+      icon = `data:${type.split(";")[0] || "image/png"};base64,${btoa(binary)}`;
+    }
+  } catch {}
+  if (iconCache.size > 50) iconCache.clear();
+  iconCache.set(source, icon);
+  return icon;
+}
+
 async function activeTab() {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   return tab;
@@ -125,7 +148,7 @@ async function fillTab(tab, entry, explicit) {
     return { error: "no-page" };
   }
   const reply = await call("fill", { uuid: entry.uuid, vault: entry.vault, url: tab.url, explicit });
-  if (reply.error) return reply;
+  if (reply.error || reply.locked) return reply;
   const now = await api.tabs.get(tab.id).catch(() => null);
   if (!now?.url || new URL(now.url).origin !== origin) return { error: "no-page" };
   let answer;
@@ -174,11 +197,41 @@ async function handle(message, sender) {
   if (fromPage) {
     // La página solo puede pedir lo de su propia web; la dirección la pone el navegador, no la página.
     const url = sender.url || sender.tab.url;
+    // En las webs desactivadas (Ajustes → Navegadores en Hush) la página no recibe nada: ni cuentas, ni relleno,
+    // ni guardar, ni claves de acceso (page.js vuelve a las del Mac o del navegador).
+    // También en los marcos incrustados de una web desactivada.
+    if ((await disabledOn(url)) || (sender.tab?.url && sender.tab.url !== url && (await disabledOn(sender.tab.url)))) {
+      if (message.type === "list") return { entries: [] };
+      if (message.type === "save-enabled") return { enabled: false };
+      return { error: "disabled" };
+    }
     switch (message.type) {
-      case "list":
-        return call("list", { url });
+      // Para saber si la web está desactivada (contesta «disabled» arriba).
+      case "site-check":
+        return { ok: true };
+      case "list": {
+        const reply = await call("list", { url });
+        // El favicon de la pestaña para el menú del campo (solo en la página principal: un iframe es otra web).
+        // Sin esperar más de 300 ms: si tarda, la lista sale con la inicial de cada cuenta.
+        if (reply.entries?.length && sender.frameId === 0) {
+          reply.icon = await Promise.race([siteIcon(sender.tab), new Promise((resolve) => setTimeout(() => resolve(null), 300))]);
+        }
+        return reply;
+      }
       case "fill":
         return call("fill", { uuid: message.uuid, vault: message.vault, url, explicit: false });
+      // Tarjetas e identidades para los formularios de pago y de datos personales.
+      case "card-frame":
+        if (sender.frameId !== 0 && formAllowed("card", sender, url)) rememberCardFrame(sender, url);
+        return { ok: true };
+      case "forms-list": {
+        if (!formAllowed(message.kind, sender, url)) return { error: "bad-request" };
+        if (message.kind === "card" && sender.frameId !== 0) rememberCardFrame(sender, url);
+        return call(message.kind === "card" ? "cards" : "identities");
+      }
+      case "forms-fill":
+        if (!formAllowed(message.kind, sender, url)) return { error: "bad-request" };
+        return fillForm(message, sender, url);
       case "unlock":
         return call("unlock");
       // ⇧⌘L pulsado en la página: el navegador no siempre asigna el atajo (si otra extensión lo usa o si
@@ -223,6 +276,19 @@ async function handle(message, sender) {
     }
     case "pair":
       return call("pair", {}, 120000);
+    // «Desactivar en esta web»: siempre la pestaña activa.
+    case "site": {
+      const tab = await activeTab();
+      if (!tab?.url || !/^https?:/.test(tab.url)) return { site: null };
+      return call("site-settings", { url: tab.url });
+    }
+    case "site-disable": {
+      const tab = await activeTab();
+      if (!tab?.url || !/^https?:/.test(tab.url)) return { error: "no-page" };
+      const reply = await call("site-disable", { url: tab.url, disabled: message.disabled === true });
+      offerCache.clear();
+      return reply;
+    }
     case "unlock":
       return call("unlock");
     case "list": {
@@ -231,14 +297,23 @@ async function handle(message, sender) {
     }
     case "search":
       return call("search", { query: message.query });
+    case "all":
+      return call("all");
+    // Solo la ventanita: ver la contraseña al pulsar el ojo y el generador.
+    case "reveal":
+      return call("reveal", { uuid: message.entry.uuid, vault: message.entry.vault });
+    case "generate":
+    case "copy-generated":
+      return call(message.type);
     case "fill": {
       const tab = await activeTab();
       if (!tab) return { error: "no-page" };
+      if (await disabledOn(tab.url)) return { error: "disabled" };
       return fillTab(tab, message.entry, true);
     }
     case "copy": {
       const tab = await activeTab();
-      return call("copy", { uuid: message.entry.uuid, vault: message.entry.vault, field: message.field, url: tab?.url ?? "", explicit: true });
+      return call("copy", { uuid: message.entry.uuid, vault: message.entry.vault, field: message.field, name: message.name, url: tab?.url ?? "", explicit: true });
     }
     default:
       return { error: "bad-request" };
@@ -248,6 +323,7 @@ async function handle(message, sender) {
 // ⇧⌘L: rellena con la entrada de esta web que usaste la última vez.
 async function autofill(tab) {
   if (!tab?.url) return { error: "no-page" };
+  if (await disabledOn(tab.url)) return { error: "disabled" };
   const reply = await call("list", { url: tab.url });
   if (reply.locked) {
     call("unlock");
@@ -352,6 +428,13 @@ async function offersToSave(url) {
   return enabled;
 }
 
+// ¿Está Hush desactivado en esta web? Lo decide Hush (Ajustes → Navegadores) y se pregunta cada vez, así un cambio
+// se nota al recargar. Si Hush no contesta o es una versión que no lo conoce, no está desactivado.
+async function disabledOn(url) {
+  if (!hostKey(url) || !/^https?:/.test(url)) return false;
+  return (await call("site-settings", { url })).disabled === true;
+}
+
 // Versiones anteriores guardaban «No preguntar» en la extensión; ahora vive en Hush.
 api.storage.local.remove("neverSave").catch(() => {});
 
@@ -407,13 +490,14 @@ async function handleSave(message, sender, url) {
       if (!password || !/^https?:/.test(url)) return { ok: false };
       if (!(await offersToSave(url))) return { ok: false };
       let user = text(message.user, 1024).trim();
+      const previous = text(message.previous, 4096);
       const site = await siteOf(url);
       if (!site || !latest()) return { ok: false };
       const remembered = tabUsers.get(tabId);
       if (!user && remembered && remembered.expires > Date.now() && remembered.site === site) user = remembered.user;
       const pending = offers.get(tabId);
       if (pending && pending.site === site && pending.user === user && pending.password === password) return { ok: true };
-      const check = await call("save-check", { url, user, password });
+      const check = await call("save-check", { url, user, password, previous });
       if (!latest()) return { ok: false };
       if (check.known && offers.get(tabId)?.site === site) {
         // Lo que acabas de escribir ya está en Hush: una oferta anterior de esta web (p. ej. una contraseña
@@ -425,7 +509,7 @@ async function handleSave(message, sender, url) {
       if (check.error || check.known || check.disabled) return { ok: false };
       forgetOffer(tabId);
       tabUsers.delete(tabId);
-      const offer = { id: crypto.randomUUID(), site: check.site || site, url, user, password, check, expires: Date.now() + OFFER_TTL };
+      const offer = { id: crypto.randomUUID(), site: check.site || site, url, user, password, previous, check, expires: Date.now() + OFFER_TTL };
       offers.set(tabId, offer);
       expireLater(tabId, offer);
       // Aviso a la página principal (si la web navega, la página nueva lo pide al cargar).
@@ -442,15 +526,19 @@ async function handleSave(message, sender, url) {
       // anterior apenas lo llegó a enseñar: en la nueva también se desliza. Si reaparece más tarde, con un fundido.
       offer.shownAt ??= Date.now();
       const animate = Date.now() - offer.shownAt < 1500 ? "slide" : "fade";
+      // El logo: el de Hush (de la cuenta o de la web) y, si falta, el de la pestaña.
+      const icon = typeof check.icon === "string" && check.icon.startsWith("data:image/") ? check.icon
+        : await Promise.race([siteIcon(sender.tab), new Promise((resolve) => setTimeout(() => resolve(null), 300))]);
       return {
         id: offer.id, animate, user: offer.user, password: offer.password, title: check.title, web: check.web,
-        locked: !!check.locked, update: check.update ?? null, groups: check.groups ?? [], vaultName: check.vaultName ?? "",
+        icon, locked: !!check.locked, update: check.update ?? null, choices: check.choices ?? null, groups: check.groups ?? [], vaultName: check.vaultName ?? "",
       };
     }
 
     case "save-recheck": {
-      if (!(await liveOffer(tabId, sender, url))) return { error: "expired" };
-      const reply = await call("save-check", { url, user: text(message.user, 1024).trim(), password: text(message.password, 4096) });
+      const live = await liveOffer(tabId, sender, url);
+      if (!live) return { error: "expired" };
+      const reply = await call("save-check", { url, user: text(message.user, 1024).trim(), password: text(message.password, 4096), previous: live.previous || "" });
       if (reply.locked) return { error: "locked" };
       return reply;
     }
@@ -491,7 +579,67 @@ async function handleSave(message, sender, url) {
 }
 
 api.tabs.onRemoved.addListener((tabId) => {
+  cardFrames.delete(tabId);
   forgetOffer(tabId);
   tabUsers.delete(tabId);
   captureGeneration.delete(tabId);
+});
+
+// ---------- Tarjetas e identidades ----------
+// La dirección de cada marco la da el navegador (sender.url), no la página.
+// - Identidades: solo la página principal.
+// - Tarjetas: nunca sin cifrar; en la página principal o en el marco de una pasarela de pago reconocible
+//   (Stripe, Adyen, Redsys…) dentro de una página también cifrada. El número y el CVV solo salen al elegir la tarjeta.
+
+const PAYMENT_HOSTS = ["stripe.com", "stripecdn.com", "adyen.com", "adyenpayments.com", "braintreegateway.com", "braintree-api.com",
+  "checkout.com", "redsys.es", "paypal.com", "squareup.com", "squarecdn.com", "mollie.com", "recurly.com", "worldpay.com", "klarna.com"];
+const cardFrames = new Map(); // pestaña → Map(marco → origen) de las pasarelas con campos de tarjeta
+
+function parsed(url) {
+  try { return new URL(url); } catch { return null; }
+}
+
+function isPaymentFrame(url) {
+  const page = parsed(url);
+  if (page?.protocol !== "https:") return false;
+  const host = page.hostname.toLowerCase();
+  return PAYMENT_HOSTS.some((h) => host === h || host.endsWith("." + h));
+}
+
+function formAllowed(kind, sender, url) {
+  if (!sender.tab) return false;
+  if (kind === "identity") return sender.frameId === 0;
+  if (kind !== "card") return false;
+  const top = parsed(sender.tab.url);
+  if (top?.protocol !== "https:") return false;
+  return sender.frameId === 0 ? parsed(url)?.protocol === "https:" : isPaymentFrame(url);
+}
+
+function rememberCardFrame(sender, url) {
+  const frames = cardFrames.get(sender.tab.id) ?? new Map();
+  frames.set(sender.frameId, parsed(url).origin);
+  cardFrames.set(sender.tab.id, frames);
+}
+
+async function fillForm(message, sender, url) {
+  const kind = message.kind;
+  const tab = sender.tab;
+  // Para la tarjeta, Hush comprueba la dirección de la página principal (https); para la identidad es la misma.
+  const reply = await call(kind === "card" ? "fill-card" : "fill-identity", { uuid: message.uuid, vault: message.vault, url: tab.url });
+  if (!reply.values || kind !== "card") return reply;
+  // La tarjeta también va a los otros marcos de pago de la pestaña y a la página (el titular suele estar en ella),
+  // cada uno atado a su origen: si un marco ha navegado entretanto, no la acepta.
+  const targets = new Map(cardFrames.get(tab.id) ?? []);
+  const top = parsed(tab.url);
+  if (top) targets.set(0, top.origin);
+  targets.delete(sender.frameId);
+  for (const [frameId, origin] of targets) {
+    api.tabs.sendMessage(tab.id, { type: "hush-fill-form", kind: "card", origin, values: reply.values }, { frameId }).catch(() => {});
+  }
+  return reply;
+}
+
+// Al cargar otra página en la pestaña, sus marcos de pago ya no valen.
+api.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.status === "loading") cardFrames.delete(tabId);
 });

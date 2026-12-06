@@ -50,6 +50,8 @@ private struct EntryDetail: View {
                 switch entry.kind {
                 case .card:
                     CardDetail(entry: entry)
+                case .identity:
+                    IdentityDetail(entry: entry)
                 case .note:
                     if !entry.notes.isEmpty {
                         MarkdownNotes(text: entry.notes).padding(16).card()
@@ -66,7 +68,7 @@ private struct EntryDetail: View {
                     .card()
                 }
 
-                let custom = entry.customFields.filter { entry.kind != .card || !CardField.all.contains($0.key) }
+                let custom = entry.customFields.filter { !entry.kind.fieldKeys.contains($0.key) }
                 if !custom.isEmpty {
                     SectionLabel("Campos personalizados")
                     VStack(spacing: 0) {

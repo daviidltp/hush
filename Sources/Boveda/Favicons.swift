@@ -1,4 +1,5 @@
 import AppKit
+import BovedaCore
 import ImageIO
 import CryptoKit
 import KDBXKit
@@ -43,6 +44,17 @@ final class FaviconStore {
         if let image = images[host] { return image }
         load(host)
         return nil
+    }
+
+    /// Logo de la web de una entrada como data: URL (el PNG de 64 px de la caché), para el menú de la extensión.
+    /// Si aún no está descargado, lo pide y esta vez no hay logo (la extensión pone la inicial).
+    func dataURL(for urlText: String) -> String? {
+        guard Preferences.showFavicons, let host = Self.host(of: urlText) else { return nil }
+        guard let png = try? Data(contentsOf: Self.file(for: host).appendingPathExtension("png")), png.count < 60_000 else {
+            load(host)
+            return nil
+        }
+        return "data:image/png;base64," + png.base64EncodedString()
     }
 
     /// Empieza a descargar los logos que falten. Devuelve cuántos.
@@ -217,7 +229,11 @@ struct EntryIcon: View {
     var titleOverride: String?
 
     var body: some View {
-        if let image = customIcon ?? FaviconStore.shared.image(for: entry.url) {
+        if customIcon == nil, entry.kind == .card {
+            CardTile(brand: FormFill.cardSummary(entry, resolve: model.resolved).brand, size: size)
+        } else if customIcon == nil, entry.kind == .identity {
+            IdentityAvatar(name: FormFill.fullName(entry, resolve: model.resolved).isEmpty ? (titleOverride ?? entry.title) : FormFill.fullName(entry, resolve: model.resolved), size: size)
+        } else if let image = customIcon ?? FaviconStore.shared.image(for: entry.url) {
             Image(nsImage: image)
                 .resizable()
                 .interpolation(.high)

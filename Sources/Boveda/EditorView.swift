@@ -38,8 +38,8 @@ struct EntryEditorView: View {
                         }
                         .card()
                     case .card:
-                        CardArt(holder: draft.card[CardField.holder] ?? "", number: draft.card[CardField.number] ?? "",
-                                expiry: draft.card[CardField.expiry] ?? "", title: draft.title)
+                        CardArt(holder: draft.details[CardField.holder] ?? "", number: draft.details[CardField.number] ?? "",
+                                expiry: draft.details[CardField.expiry] ?? "", title: draft.title)
                             .frame(maxWidth: .infinity)
                         VStack(spacing: 0) {
                             cardRow(L("Número de tarjeta"), CardField.number, placeholder: "0000 0000 0000 0000", mono: true)
@@ -55,6 +55,8 @@ struct EntryEditorView: View {
                             }
                         }
                         .card()
+                    case .identity:
+                        identityForm
                     case .note:
                         EmptyView()
                     }
@@ -135,9 +137,9 @@ struct EntryEditorView: View {
     /// Icono (el logo de la web en cuanto se escribe) y título grande sin caja, como en el detalle.
     private var header: some View {
         HStack(spacing: 14) {
-            DraftIcon(title: draft.title, url: draft.kind == .login ? draft.url : "", kind: draft.kind)
+            DraftIcon(title: draft.title, url: draft.kind == .login ? draft.url : "", kind: draft.kind, details: draft.details)
             VStack(alignment: .leading, spacing: 4) {
-                TextField(draft.isNew ? ["Nueva entrada", "Nombre de la tarjeta", "Nueva nota"][EntryKind.allCases.firstIndex(of: draft.kind)!] : "Título", text: $draft.title)
+                TextField(draft.isNew ? newTitlePlaceholder : L("Título"), text: $draft.title)
                     .textFieldStyle(.plain)
                     .font(.ui(20, .semibold))
                     .frame(minHeight: 28)
@@ -148,6 +150,65 @@ struct EntryEditorView: View {
             }
         }
         .padding(.bottom, 4)
+    }
+
+    private var newTitlePlaceholder: String {
+        switch draft.kind {
+        case .login: return L("Nueva entrada")
+        case .card: return L("Nombre de la tarjeta")
+        case .identity: return L("Nombre de la identidad")
+        case .note: return L("Nueva nota")
+        }
+    }
+
+    /// Datos personales en tres bloques: quién es, cómo contactar y dónde vive.
+    private var identityForm: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    cardRow(L("Nombre"), IdentityField.firstName, placeholder: L("Nombre"))
+                    Divider().frame(height: 34)
+                    cardRow(L("Apellidos"), IdentityField.lastName, placeholder: L("Apellidos"))
+                }
+                Divider().padding(.horizontal, 14)
+                HStack(spacing: 0) {
+                    cardRow(L("DNI/NIE"), IdentityField.document, placeholder: "12345678Z", mono: true, secure: true)
+                    Divider().frame(height: 34)
+                    cardRow(L("Fecha de nacimiento"), IdentityField.birthDate, placeholder: L("DD/MM/AAAA"), mono: true)
+                }
+                Divider().padding(.horizontal, 14)
+                cardRow(L("Empresa"), IdentityField.company, placeholder: L("Opcional"))
+            }
+            .card()
+            EditorSection(L("Contacto")) {
+                VStack(spacing: 0) {
+                    cardRow(L("Email"), IdentityField.email, placeholder: "nombre@correo.com")
+                    Divider().padding(.horizontal, 14)
+                    cardRow(L("Teléfono"), IdentityField.phone, placeholder: "+34 600 000 000", mono: true)
+                }
+                .card()
+            }
+            EditorSection(L("Dirección")) {
+                VStack(spacing: 0) {
+                    cardRow(L("Calle"), IdentityField.street, placeholder: L("Calle Mayor 5"))
+                    Divider().padding(.horizontal, 14)
+                    HStack(spacing: 0) {
+                        cardRow(L("Número y piso"), IdentityField.streetExtra, placeholder: L("3º B"))
+                        Divider().frame(height: 34)
+                        cardRow(L("Código postal"), IdentityField.postalCode, placeholder: "28013", mono: true)
+                    }
+                    Divider().padding(.horizontal, 14)
+                    HStack(spacing: 0) {
+                        cardRow(L("Ciudad"), IdentityField.city, placeholder: L("Madrid"))
+                        Divider().frame(height: 34)
+                        cardRow(L("Provincia"), IdentityField.province, placeholder: L("Madrid"))
+                        Divider().frame(height: 34)
+                        cardRow(L("País"), IdentityField.country, placeholder: L("España"))
+                    }
+                }
+                .card()
+            }
+        }
     }
 
     private var passwordField: some View {
@@ -210,7 +271,7 @@ struct EntryEditorView: View {
     }
 
     private func cardRow(_ label: String, _ key: String, placeholder: String, mono: Bool = false, secure: Bool = false) -> some View {
-        let binding = Binding(get: { draft.card[key] ?? "" }, set: { draft.card[key] = $0 })
+        let binding = Binding(get: { draft.details[key] ?? "" }, set: { draft.details[key] = $0 })
         return EditRow(label, focused: focus == .card(key)) {
             Group {
                 if secure && !revealPassword { SecureField(placeholder, text: binding) } else { TextField(placeholder, text: binding) }
@@ -336,9 +397,19 @@ private struct DraftIcon: View {
     let title: String
     let url: String
     var kind: EntryKind = .login
+    var details: [String: String] = [:]
+
+    private var personName: String {
+        [IdentityField.firstName, IdentityField.lastName].map { (details[$0] ?? "").trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }.joined(separator: " ")
+    }
 
     var body: some View {
-        if let image = FaviconStore.shared.image(for: url) {
+        if kind == .card {
+            CardTile(brand: CardBrand.detect(details[CardField.number] ?? ""), size: 44)
+        } else if kind == .identity, !personName.isEmpty {
+            IdentityAvatar(name: personName, size: 44)
+        } else if let image = FaviconStore.shared.image(for: url) {
             Image(nsImage: image)
                 .resizable()
                 .interpolation(.high)

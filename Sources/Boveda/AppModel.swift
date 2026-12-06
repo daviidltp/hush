@@ -9,6 +9,8 @@ enum SidebarItem: Hashable {
     case all, favorites, twoFactor, passkeys, attachments, expired, recycleBin
     case group(UUID)
     case tag(String)
+    /// Entradas de un tipo (contraseñas, tarjetas o notas), como las categorías de la barra lateral.
+    case kind(EntryKind)
     case audit(AuditKind)
 }
 
@@ -169,10 +171,23 @@ struct Preferences {
         set { defaults.set(newValue, forKey: "offerToSaveLogins") }
     }
 
+    /// Sugerir y rellenar también en webs asociadas que comparten cuenta (live.com con una cuenta de microsoft.com).
+    static var relatedSites: Bool {
+        get { defaults.object(forKey: "relatedSites") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "relatedSites") }
+    }
+
     /// Webs (dominio registrable) en las que dijiste «No preguntar en esta web».
     static var neverSaveSites: [String] {
         get { defaults.stringArray(forKey: "neverSaveSites") ?? [] }
         set { defaults.set(newValue, forKey: "neverSaveSites") }
+    }
+
+    /// Webs (dominio registrable) en las que la extensión no hace nada en la página: ni icono en los campos,
+    /// ni ⇧⌘L, ni ofrecer guardar, ni claves de acceso. Sirve para dejar esas webs a otro gestor de contraseñas.
+    static var disabledSites: [String] {
+        get { defaults.stringArray(forKey: "disabledSites") ?? [] }
+        set { defaults.set(newValue, forKey: "disabledSites") }
     }
 
     /// Avisar de webs que permiten 2FA (lista pública de 2fa.directory).
@@ -705,6 +720,7 @@ final class AppModel {
         case .recycleBin: list = vault.recycleBinUUID.flatMap { vault.root.group($0) }?.allEntries() ?? []
         case let .group(id): list = vault.root.group(id)?.allEntries(excluding: excluded.subtracting([id])) ?? []
         case let .tag(tag): list = vault.root.allEntries(excluding: excluded).filter { $0.tags.contains(tag) }
+        case let .kind(kind): list = vault.root.allEntries(excluding: excluded).filter { $0.kind == kind }
         }
         let query = search.trimmingCharacters(in: .whitespaces).lowercased()
         if !query.isEmpty {
@@ -766,6 +782,7 @@ final class AppModel {
         case .recycleBin: return vault.recycleBinUUID.flatMap { vault.root.group($0) }?.entryCount() ?? 0
         case let .group(id): return vault.root.group(id)?.entryCount(excluding: excluded.subtracting([id])) ?? 0
         case let .tag(tag): return vault.root.allEntries(excluding: excluded).filter { $0.tags.contains(tag) }.count
+        case let .kind(kind): return vault.root.allEntries(excluding: excluded).filter { $0.kind == kind }.count
         }
     }
 
@@ -786,6 +803,10 @@ final class AppModel {
         case .recycleBin: return L("Papelera")
         case let .group(id): return vault?.root.group(id)?.displayName ?? L("Grupo")
         case let .tag(tag): return "#" + tag
+        case .kind(.login): return L("Contraseñas")
+        case .kind(.card): return L("Tarjetas")
+        case .kind(.note): return L("Notas seguras")
+        case .kind(.identity): return L("Identidades")
         }
     }
 
@@ -1043,6 +1064,7 @@ final class AppModel {
 
     private func runSaves() async {
         defer { saveTask = nil }
+        var merges = 0
         while let snapshot = pendingSnapshot {
             pendingSnapshot = nil
             do {
@@ -1057,6 +1079,12 @@ final class AppModel {
                 if pendingSnapshot?.url == snapshot.url { pendingSnapshot?.adoptSavedFingerprint(fingerprint) }
                 sessions[snapshot.url]?.adoptSavedFingerprint(fingerprint)
             } catch VaultError.changedOnDisk {
+                // Cambió en otro dispositivo mientras había cambios aquí: se juntan las dos versiones y se vuelve a
+                // guardar. Si sigue cambiando (o no se puede abrir con esta clave), el aviso de siempre.
+                if merges < 2, await mergeWithDisk(snapshot.url) {
+                    merges += 1
+                    continue
+                }
                 let latest = pendingSnapshot?.url == snapshot.url ? pendingSnapshot! : snapshot
                 pendingSnapshot = nil
                 unsavedURLs.insert(snapshot.url)
@@ -1076,6 +1104,71 @@ final class AppModel {
             }
         }
         saveState = .saved
+    }
+
+    /// Junta lo que hay aquí con el archivo, que ha cambiado fuera (iCloud, Dropbox, el móvil): entrada a entrada,
+    /// gana la versión más reciente y la otra queda en el historial (ver `Vault.merge`). Deja listo el guardado.
+    private func mergeWithDisk(_ url: URL) async -> Bool {
+        if let other = pendingSnapshot, other.url != url { return false } // otra base esperando: no se pisa
+        guard let unlock = openVault(url)?.unlock,
+              let disk = try? await Task.detached(priority: .userInitiated, operation: { try Vault.open(url: url, unlock: unlock) }).value
+        else { return false }
+        // Sin esperas desde aquí: lo último en memoria (también lo que hayas tocado mientras se leía) se junta con el disco.
+        guard var latest = openVault(url) else { return false }
+        let before = visibleEntries
+        let summary = latest.merge(from: disk)
+        latest.adoptSavedFingerprint(disk.diskFingerprint)
+        if vault?.url == url {
+            vault = latest
+            revision += 1
+            reconcileSelection(previous: before)
+        }
+        if sessions[url] != nil { sessions[url] = latest }
+        pendingSnapshot = latest
+        if !summary.isEmpty { showToast(L("Juntado con los cambios de otro dispositivo")) }
+        return true
+    }
+
+    /// «Combinar con otra base…»: mete aquí las entradas de otro archivo .kdbx (otra copia de esta base o una
+    /// distinta), con las mismas reglas que al juntar los cambios de otro dispositivo.
+    func mergeFromFilePanel() {
+        guard let current = vault else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "kdbx") ?? .data]
+        panel.message = L("Elige la base de datos que quieres combinar con «\(current.name)».")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard url.standardizedFileURL != current.url.standardizedFileURL else {
+            alert = AlertMessage(title: L("Elige otro archivo"), message: L("Esa es la base de datos que ya tienes abierta."))
+            return
+        }
+        // Primero con la misma contraseña (lo normal en otra copia de la misma base); si no, se pide.
+        var unlock = current.unlock
+        var other = try? Vault.open(url: url, unlock: unlock)
+        while other == nil {
+            let ask = NSAlert()
+            ask.messageText = L("Contraseña de «\(url.lastPathComponent)»")
+            ask.informativeText = L("Esa base de datos usa otra contraseña maestra.")
+            let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+            ask.accessoryView = field
+            ask.addButton(withTitle: L("Combinar"))
+            ask.addButton(withTitle: L("Cancelar"))
+            ask.window.initialFirstResponder = field
+            guard ask.runModal() == .alertFirstButtonReturn else { return }
+            unlock = UnlockData(masterPassword: field.stringValue)
+            do {
+                other = try Vault.open(url: url, unlock: unlock)
+            } catch VaultError.wrongCredentials {
+                continue
+            } catch {
+                alert = AlertMessage(title: L("No se ha podido abrir"), message: error.localizedDescription)
+                return
+            }
+        }
+        guard let other else { return }
+        var summary = MergeSummary()
+        mutate { summary = $0.merge(from: other) }
+        showToast(summary.isEmpty ? L("No había nada nuevo que combinar")
+                  : L("Combinado: \(summary.added) nuevas, \(summary.updated) actualizadas, \(summary.removed) borradas"))
     }
 
     /// Vuelve a leer el archivo del disco con la misma clave (por ejemplo, tras sincronizar desde el móvil).
@@ -1121,12 +1214,13 @@ final class AppModel {
 
     func resolved(_ text: String) -> String { vault?.resolve(text) ?? text }
 
-    /// ⌘C: el dato principal según el tipo (contraseña, número de tarjeta o nota), como la búsqueda rápida.
+    /// ⌘C: el dato principal según el tipo (contraseña, número de tarjeta, nombre o nota), como la búsqueda rápida.
     func copyPassword() {
         guard let entry = selectedEntry?.entry else { return }
         switch entry.kind {
         case .login: copy(value(FieldKey.password, of: entry), label: L("Contraseña"))
         case .card: copy(value(CardField.number, of: entry), label: L("Número"))
+        case .identity: copy(FormFill.fullName(entry, resolve: resolved), label: L("Nombre"))
         case .note: copy(entry.notes, label: L("Nota"))
         }
     }
@@ -1148,8 +1242,10 @@ final class AppModel {
         NSWorkspace.shared.open(url)
     }
 
-    func newEntry(_ kind: EntryKind = .login) {
+    /// Sin tipo, usa el de la categoría abierta (Tarjetas, Notas seguras…) o una contraseña.
+    func newEntry(_ kind: EntryKind? = nil) {
         guard let group = targetGroupID else { return }
+        let kind: EntryKind = kind ?? { if case let .kind(current) = sidebar { return current }; return .login }()
         var entry = KDBX.Entry.make(title: "")
         entry.setKind(kind)
         var draft = EntryDraft(entry: entry, groupID: group, isNew: true)
@@ -1216,7 +1312,11 @@ final class AppModel {
         guard let parent = parent ?? vault?.root.uuid else { return }
         var created: UUID?
         mutate { created = $0.addGroup(named: name, to: parent) }
-        if let created { sidebar = .group(created) }
+        if let created {
+            // Que se vea: si la sección Grupos estaba plegada, se despliega.
+            UserDefaults.standard.set(false, forKey: "sidebarCollapsed.grupos")
+            sidebar = .group(created)
+        }
     }
 
     func renameGroup(_ id: UUID, to name: String) { mutate { $0.renameGroup(id, to: name) } }

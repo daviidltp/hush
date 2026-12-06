@@ -18,7 +18,7 @@ struct HushBackground: View {
 
 extension Theme {
     /// Luz del fondo.
-    static let glow = dynamic(light: 0xFAFAFA, dark: 0x141414)
+    static let glow = dynamic(light: 0xF8F9FB, dark: 0x141414)
 }
 
 /// Botón principal: píldora sólida (blanca en oscuro, negra en claro), como el del Mac.

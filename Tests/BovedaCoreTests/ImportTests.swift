@@ -108,6 +108,21 @@ import Testing
         #expect(result.items[1].folder == ["Finanzas", "Tarjetas"])
     }
 
+    @Test func bitwardenJSONIdentity() throws {
+        let json = """
+        {"encrypted": false, "items": [
+           {"type": 4, "name": "Personal",
+            "identity": {"title": "Sra.", "firstName": "Ana", "lastName": "García", "email": "ana@correo.es", "phone": "600000000",
+                         "ssn": "12345678Z", "address1": "Calle Mayor 5", "postalCode": "28013", "city": "Madrid", "country": "ES"}}
+         ]}
+        """
+        let entry = try #require(read(json).items.first).makeEntry()
+        #expect(entry.kind == .identity && entry.title == "Personal")
+        #expect(entry.string(IdentityField.firstName) == "Ana" && entry.string(IdentityField.city) == "Madrid")
+        #expect(entry.isProtected(IdentityField.document) && entry.string(IdentityField.document) == "12345678Z")
+        #expect(entry.string("title") == "Sra.", "lo que no tiene sitio en la identidad se conserva como campo")
+    }
+
     @Test func encryptedExportIsRejected() {
         #expect(throws: ImportError.encrypted) { try read(#"{"encrypted": true, "items": []}"#) }
         #expect(throws: ImportError.unrecognized) { try read("a,b\n1,2\n") }

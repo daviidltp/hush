@@ -68,6 +68,17 @@
     return fields[1].value === fields[2].value ? fields[1] : null;
   }
 
+  /// Contraseña actual en un formulario de cambio (actual + nueva [+ repetir]): sirve para que Hush encuentre la
+  /// entrada si la web no pide el usuario. Vacía si no es un cambio.
+  /// La actual puede haberla rellenado Hush (no la escribiste): aquí solo sirve para buscar, así que cuenta igual.
+  function previousPassword(scope, chosen) {
+    const fields = [...scope.querySelectorAll('input[type="password"]')].filter((el) => isSecret(el) && el !== chosen);
+    const current = fields.find((el) => autocomplete(el).includes("current-password"));
+    if (current) return current.value;
+    const all = [...scope.querySelectorAll('input[type="password"]')].filter((el) => isSecret(el) && (el === chosen || visible(el)));
+    return all.length >= 2 && all[0] !== chosen && all[0].value !== chosen.value ? all[0].value : "";
+  }
+
   /// Usuario del formulario: el campo marcado como usuario/correo, si no el texto justo antes de la contraseña.
   function userFor(password, scope) {
     const list = [...scope.querySelectorAll("input")];
@@ -112,12 +123,13 @@
       return;
     }
     const user = userFor(field, field.form || scope);
+    const previous = previousPassword(field.form || scope, field);
     const key = `${user}\n${field.value}`;
     if (key === lastSent) return; // el clic en el botón y el envío del formulario llegan juntos
     lastSent = key;
     clearTimeout(lastTimer);
     lastTimer = setTimeout(() => { lastSent = ""; }, 4000);
-    send({ type: "save-capture", user, password: field.value });
+    send({ type: "save-capture", user, password: field.value, previous });
   }
 
   document.addEventListener("submit", (event) => {
@@ -145,8 +157,9 @@
 
   // ---------- Panel «¿Guardar en Hush?» (solo en la página principal) ----------
   //
-  // Tarjeta arriba a la derecha: cabecera (logo, pregunta, cerrar), la cuenta en una fila (con lápiz para
-  // editar los datos), y abajo «Guardar» con la carpeta a la derecha. Para actualizar, la fila lleva el botón.
+  // Tarjeta arriba a la derecha, al estilo NordPass: logo de Hush y cerrar, la pregunta grande con «Nunca en esta
+  // web» debajo, los campos (título con el logo de la web, usuario, contraseña; «Mostrar más» enseña web, nota y
+  // carpeta) y un botón ancho. Para actualizar: la cuenta con su logo, la contraseña nueva y «Actualizar».
   // Entra deslizándose desde el borde derecho (150 ms, ease-out) y la sombra aparece al terminar; si vuelve a
   // salir tras cambiar de página, solo aparece con un fundido. Al cerrarse desaparece sin animación.
 
@@ -193,69 +206,75 @@
     .slide.from-edge { transform: translateX(calc(100% + 20px)); }
     .slide.faded { opacity: 0; }
     .card { pointer-events: auto; width: 400px; max-width: 100%; max-height: calc(100vh - 76px); overflow: auto; border: 1px solid var(--border);
-      border-radius: 16px; background: var(--subtle); box-shadow: none; transition: box-shadow .15s ease .15s; }
+      border-radius: 20px; background: var(--sheet); box-shadow: none; transition: box-shadow .15s ease .15s; }
     .card.lifted { box-shadow: var(--shadow); }
     @media (prefers-reduced-motion: reduce) {
       .slide.from-edge { transform: none; opacity: 0; }
       .card { transition: none; }
     }
 
-    header { display: flex; align-items: center; gap: 8px; padding: 12px 12px 10px 16px; background: var(--sheet);
-      border-bottom: .5px solid var(--border); border-radius: 16px 16px 0 0; }
-    .logo { width: 22px; height: 22px; border-radius: 6px; flex: none; }
-    h2 { margin: 0; flex: 1; min-width: 0; font-size: 14px; font-weight: 650; letter-spacing: -.01em;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .icon-button { all: unset; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px;
+    /* Como el aviso de NordPass: logo y cerrar arriba, la pregunta grande, «Nunca en esta web» debajo como enlace,
+       campos rellenos con su etiqueta dentro y un botón ancho. */
+    header { display: flex; align-items: center; gap: 8px; padding: 16px 14px 0 20px; }
+    .logo { width: 28px; height: 28px; border-radius: 8px; flex: none; }
+    .spacer { flex: 1; }
+    .icon-button { all: unset; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px;
       color: var(--text3); cursor: pointer; flex: none; }
     .icon-button:hover { background: var(--fill); color: var(--text); }
+    .titlebar { padding: 12px 20px 0; display: grid; gap: 4px; justify-items: start; }
+    h2 { margin: 0; font-size: 21px; line-height: 1.2; font-weight: 700; letter-spacing: -.02em; }
+    .never { all: unset; color: var(--text3); font-size: 13px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; border-radius: 4px; }
+    .never:hover { color: var(--text); }
 
-    .body { padding: 12px 12px 0; display: grid; gap: 10px; }
-    .item { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 10px; border-radius: 12px; background: var(--sheet);
-      border: 1px solid var(--border); }
-    .avatar { width: 32px; height: 32px; border-radius: 9px; background: var(--primary); color: var(--on-primary);
-      display: grid; place-items: center; font-weight: 700; font-size: 14px; flex: none; }
+    .body { padding: 16px 20px 0; display: grid; gap: 10px; }
+    .item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; background: var(--fill); }
+    .avatar, .site-logo { flex: none; display: grid; place-items: center; overflow: hidden; background: #ffffff; color: #0d0d0d;
+      font-weight: 700; box-shadow: inset 0 0 0 1px rgba(0,0,0,.08); }
+    .avatar { width: 40px; height: 40px; border-radius: 11px; font-size: 16px; }
+    .avatar img, .site-logo img { width: 70%; height: 70%; object-fit: contain; display: block; }
+    /* Un logo con fondo propio (esquinas opacas) llena el recuadro, como un icono de app. */
+    .avatar.full img, .site-logo.full img { width: 100%; height: 100%; object-fit: cover; }
     .info { flex: 1; min-width: 0; }
-    .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .user { color: var(--text3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .icon-button[aria-expanded="true"] { background: var(--fill); color: var(--text); }
-    .badge { all: unset; padding: 6px 12px; border-radius: 999px; background: var(--primary); color: var(--on-primary);
-      font-weight: 600; font-size: 12px; cursor: pointer; flex: none; }
-    .badge:hover { background: var(--primary-hover); }
+    .name { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .user { color: var(--text3); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .hint { margin: 0; color: var(--text2); font-size: 12px; }
     .hint:empty { display: none; }
 
-    form { display: grid; gap: 9px; margin: 0; }
-    .field { display: grid; gap: 4px; }
-    .field > span, .label { color: var(--text3); font-size: 11px; font-weight: 600; }
-    input, textarea { width: 100%; margin: 0; background: var(--fill); color: var(--text); border: 1px solid var(--border);
-      border-radius: 10px; padding: 7px 10px; font: inherit; outline: none; }
-    textarea { resize: vertical; min-height: 52px; }
-    input:focus, textarea:focus { border-color: var(--strong); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 22%, transparent); }
+    form { display: grid; gap: 10px; margin: 0; }
+    .field { position: relative; display: block; margin: 0; padding: 8px 12px 9px; border-radius: 14px; background: var(--fill);
+      border: 1px solid transparent; }
+    .field:focus-within { border-color: var(--strong); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 22%, transparent); }
+    .field > span, .label { display: block; color: var(--text3); font-size: 12px; font-weight: 500; }
+    input, textarea, select { display: block; width: 100%; margin: 2px 0 0; padding: 0; background: transparent; color: var(--text);
+      border: 0; font: 14px/1.35 inherit; outline: none; }
+    input, textarea { font: inherit; font-size: 14px; }
+    textarea { resize: vertical; min-height: 44px; }
+    select { appearance: none; -webkit-appearance: none; font: inherit; font-size: 14px; cursor: pointer; color-scheme: inherit; }
+    select option { color: initial; }
     .pw { position: relative; }
-    .pw input { padding-right: 36px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
-    .pw .icon-button { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); width: 28px; height: 26px; }
+    .pw input { padding-right: 34px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+    .pw .icon-button { position: absolute; right: -6px; top: 50%; transform: translateY(-50%); width: 30px; height: 28px; }
+    .with-logo input { padding-right: 46px; }
+    .site-logo { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; border-radius: 9px; }
+    .site-logo:empty { display: none; }
 
-    footer { padding: 12px; display: grid; gap: 8px; }
-    .row { display: flex; align-items: center; gap: 8px; }
-    .button { all: unset; padding: 8px 16px; border-radius: 10px; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .more { all: unset; display: flex; align-items: center; gap: 6px; justify-self: start; color: var(--text2); font-size: 14px; cursor: pointer;
+      padding: 2px 4px; margin-left: -4px; border-radius: 6px; }
+    .more:hover { color: var(--text); }
+    .more svg { transition: transform .15s ease; }
+    .more[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+    footer { padding: 14px 20px 20px; display: grid; gap: 8px; position: sticky; bottom: 0; background: var(--sheet); }
+    .button { all: unset; box-sizing: border-box; display: block; width: 100%; padding: 13px 16px; border-radius: 12px; text-align: center;
+      font-weight: 600; font-size: 14px; cursor: pointer; white-space: nowrap; }
     .primary { background: var(--primary); color: var(--on-primary); }
     .primary:hover { background: var(--primary-hover); }
-    .ghost { color: var(--text2); padding: 8px 10px; }
-    .ghost:hover { background: var(--fill); color: var(--text); }
     .button[aria-disabled="true"] { opacity: .55; cursor: default; }
-    .chip { margin-left: auto; position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 170px;
-      padding: 6px 8px 6px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--sheet); color: var(--text2); }
-    .chip:hover { border-color: var(--strong); color: var(--text); }
-    .chip svg { flex: none; }
-    .chip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
-    /* El selector de verdad va encima, transparente: así se abre el menú nativo del navegador. */
-    .chip select { position: absolute; inset: 0; opacity: 0; cursor: pointer; font: inherit; width: 100%; }
-    .never { all: unset; justify-self: start; color: var(--text3); font-size: 12px; cursor: pointer; padding: 2px 4px; margin-left: -4px; border-radius: 6px; }
-    .never:hover { color: var(--text); text-decoration: underline; }
-    .status { margin: 0; padding: 0 16px 12px; font-size: 12px; color: var(--amber); }
+    .status { margin: 0; padding: 0 20px 16px; font-size: 12px; color: var(--amber); }
     .status:empty { display: none; }
+    footer:has(+ .status:not(:empty)) { padding-bottom: 8px; }
 
-    .done { display: flex; align-items: center; gap: 14px; padding: 16px; }
+    .done { display: flex; align-items: center; gap: 14px; padding: 20px; }
     .done .mark { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; flex: none;
       background: color-mix(in srgb, var(--green) 16%, transparent); color: var(--green); }
     .done.warning .mark { background: color-mix(in srgb, var(--amber) 16%, transparent); color: var(--amber); }
@@ -264,8 +283,7 @@
     .done .detail { color: var(--text3); font-size: 12px; overflow-wrap: anywhere; }
 
     [hidden] { display: none !important; }
-    button:focus-visible, .icon-button:focus-visible, .badge:focus-visible, .never:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-    .chip:focus-within { outline: 2px solid var(--blue); outline-offset: 2px; }
+    button:focus-visible, .icon-button:focus-visible, .never:focus-visible, .more:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   `;
 
   const MARKUP = `
@@ -273,37 +291,37 @@
       <section class="card" role="dialog" aria-labelledby="heading">
         <header>
           <img class="logo" alt="">
-          <h2 id="heading"></h2>
+          <span class="spacer"></span>
           <button type="button" class="icon-button close" aria-label="Ahora no" title="Ahora no">${ICONS.close}</button>
         </header>
+        <div class="titlebar">
+          <h2 id="heading"></h2>
+          <button type="button" class="never">Nunca en esta web</button>
+        </div>
         <div class="content">
           <div class="body">
             <div class="item">
               <span class="avatar" aria-hidden="true"></span>
               <div class="info"><div class="name"></div><div class="user"></div></div>
-              <button type="button" class="icon-button edit" aria-expanded="false" aria-label="Editar antes de guardar" title="Editar">${ICONS.pencil}</button>
-              <button type="button" class="badge update">Actualizar</button>
             </div>
+            <label class="field choose" hidden><span>¿Qué cuenta actualizas?</span><select name="entry"></select></label>
             <p class="hint"></p>
-            <form class="editor" novalidate hidden>
-              <label class="field" data-new><span>Título</span><input name="title" autocomplete="off" spellcheck="false" maxlength="1024"></label>
+            <form class="editor" novalidate>
+              <label class="field with-logo" data-new><span>Título</span><input name="title" autocomplete="off" spellcheck="false" maxlength="1024"><span class="site-logo" aria-hidden="true"></span></label>
               <label class="field" data-new><span>Usuario</span><input name="user" autocomplete="off" spellcheck="false" maxlength="1024"></label>
               <div class="field"><span class="label" id="pw-label">Contraseña</span>
                 <div class="pw"><input name="password" type="password" autocomplete="off" spellcheck="false" aria-labelledby="pw-label" maxlength="4096">
                 <button type="button" class="icon-button eye" aria-label="Mostrar contraseña">${ICONS.eye}</button></div></div>
-              <label class="field" data-new><span>Web</span><input name="web" autocomplete="off" spellcheck="false" maxlength="1024"></label>
-              <label class="field" data-new><span>Nota</span><textarea name="notes" rows="2" maxlength="65536"></textarea></label>
+              <button type="button" class="more" data-new aria-expanded="false">Mostrar más ${ICONS.chevron}</button>
+              <label class="field" data-new data-more hidden><span>Web</span><input name="web" autocomplete="off" spellcheck="false" maxlength="1024"></label>
+              <label class="field" data-new data-more hidden><span>Nota</span><textarea name="notes" rows="2" maxlength="65536"></textarea></label>
+              <label class="field" data-new data-more data-folder hidden><span>Carpeta</span><select name="group" aria-label="Carpeta"></select></label>
               <button type="submit" hidden></button>
             </form>
           </div>
           <footer>
-            <div class="row" data-new>
-              <button type="button" class="button primary save">Guardar</button>
-              <button type="button" class="button ghost later">Ahora no</button>
-              <label class="chip" data-folder title="Carpeta">${ICONS.folder}<span class="folder-name"></span>${ICONS.chevron}
-                <select name="group" aria-label="Carpeta"></select></label>
-            </div>
-            <button type="button" class="never">No preguntar en esta web</button>
+            <button type="button" class="button primary save" data-new>Guardar</button>
+            <button type="button" class="button primary update">Actualizar</button>
           </footer>
           <p class="status" role="status" aria-live="polite"></p>
         </div>
@@ -343,15 +361,14 @@
     const $ = (s) => root.querySelector(s);
     const trusted = (fn) => (event) => { if (event.isTrusted) fn(event); };
     $(".close").addEventListener("click", trusted(() => dismiss(false)));
-    $(".later").addEventListener("click", trusted(() => dismiss(false)));
     $(".never").addEventListener("click", trusted(() => dismiss(true)));
     $(".save").addEventListener("click", trusted(() => save()));
     $(".update").addEventListener("click", trusted(() => save()));
-    $(".edit").addEventListener("click", trusted(() => {
-      const open = $(".edit").getAttribute("aria-expanded") !== "true";
-      $(".edit").setAttribute("aria-expanded", String(open));
-      $(".editor").hidden = !open;
-      if (open) $('[name="title"]').focus();
+    $(".more").addEventListener("click", trusted(() => {
+      const open = $(".more").getAttribute("aria-expanded") !== "true";
+      $(".more").setAttribute("aria-expanded", String(open));
+      $(".more").firstChild.textContent = open ? "Mostrar menos " : "Mostrar más ";
+      render();
     }));
     $(".eye").addEventListener("click", trusted(() => {
       const input = $('input[name="password"]');
@@ -360,7 +377,10 @@
       $(".eye").innerHTML = show ? ICONS.eyeOff : ICONS.eye;
       $(".eye").setAttribute("aria-label", show ? "Ocultar contraseña" : "Mostrar contraseña");
     }));
-    $('select[name="group"]').addEventListener("change", () => showFolder());
+    $('select[name="entry"]').addEventListener("change", trusted(() => {
+      const choice = panel.offer.choices?.find((c) => c.uuid === $('select[name="entry"]').value);
+      if (choice) { panel.offer.update = choice; showItem(); }
+    }));
     $(".editor").addEventListener("submit", (event) => {
       event.preventDefault();
       if (event.isTrusted) save(); // Enter en un campo del panel; la página no puede enviarlo
@@ -399,21 +419,49 @@
     });
   }
 
-  /// Fila de la cuenta: título y usuario tal como se van a guardar.
+  /// Logo de la web dentro de un recuadro blanco; sin logo, la inicial. Un logo con fondo propio llena el recuadro.
+  function setLogo(node, icon, letter) {
+    node.classList.remove("full");
+    node.textContent = "";
+    if (typeof icon === "string" && icon.startsWith("data:image/")) {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.addEventListener("error", () => { node.classList.remove("full"); node.textContent = letter; });
+      img.addEventListener("load", () => { if (opaqueCorners(img)) node.classList.add("full"); });
+      img.src = icon;
+      node.append(img);
+    } else {
+      node.textContent = letter;
+    }
+  }
+
+  /// Si el logo trae fondo propio: sus cuatro esquinas son opacas.
+  function opaqueCorners(img) {
+    try {
+      const size = 16, canvas = document.createElement("canvas");
+      canvas.width = canvas.height = size;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, size, size);
+      const data = ctx.getImageData(0, 0, size, size).data;
+      return [[0, 0], [size - 1, 0], [0, size - 1], [size - 1, size - 1]].every(([x, y]) => data[(y * size + x) * 4 + 3] > 240);
+    } catch { return false; }
+  }
+
+  /// Fila de la cuenta (al actualizar) y logo junto al título (al guardar).
   function showItem() {
     const { root, offer } = panel;
     const $ = (s) => root.querySelector(s);
     const title = offer.update ? (offer.update.title || offer.title) : $('[name="title"]').value.trim() || offer.title;
-    const user = offer.update ? offer.user : $('[name="user"]').value.trim();
+    const user = offer.update ? (offer.update.user || offer.user) : $('[name="user"]').value.trim();
     $(".name").textContent = title || "Sin título";
     $(".user").textContent = user || "Sin usuario";
-    $(".avatar").textContent = (title || "?").charAt(0).toUpperCase();
-  }
-
-  function showFolder() {
-    const select = panel.root.querySelector('select[name="group"]');
-    const name = select.selectedOptions[0]?.dataset.name ?? "";
-    panel.root.querySelector(".folder-name").textContent = name;
+    const letter = (title || "?").charAt(0).toUpperCase();
+    if (panel.logoShown !== offer.icon || panel.logoLetter !== letter) {
+      panel.logoShown = offer.icon;
+      panel.logoLetter = letter;
+      setLogo($(".avatar"), offer.icon, letter);
+      setLogo($(".site-logo"), offer.icon, "");
+    }
   }
 
   /// Pone el panel según la oferta: cuenta nueva o actualizar la contraseña de una entrada.
@@ -422,12 +470,25 @@
     const $ = (s) => root.querySelector(s);
     const update = offer.update;
     $("#heading").textContent = update ? "¿Actualizar la contraseña?" : "¿Guardar en Hush?";
-    for (const el of root.querySelectorAll("[data-new]")) el.hidden = !!update;
-    $(".edit").hidden = !!update;
+    for (const el of root.querySelectorAll("[data-new]:not([data-more])")) el.hidden = !!update;
     $(".update").hidden = !update;
-    // Al actualizar se ve la contraseña nueva (con el ojo); para guardar, los datos se editan con el lápiz.
-    if (update) $(".editor").hidden = false;
-    else $(".editor").hidden = $(".edit").getAttribute("aria-expanded") !== "true";
+    $(".item").hidden = !update;
+    const more = $(".more").getAttribute("aria-expanded") === "true";
+    for (const el of root.querySelectorAll("[data-more]")) el.hidden = !!update || !more;
+    // Varias cuentas de esta web encajan: eliges cuál actualizar (por defecto, la última que cambiaste).
+    const choices = update && offer.choices?.length > 1 ? offer.choices : null;
+    $(".choose").hidden = !choices;
+    if (choices) {
+      const entry = $('select[name="entry"]');
+      entry.textContent = "";
+      for (const choice of choices) {
+        const option = document.createElement("option");
+        option.value = choice.uuid;
+        option.textContent = `${choice.title || "Sin título"} · ${choice.user || "Sin usuario"}`;
+        entry.append(option);
+      }
+      entry.value = update.uuid;
+    }
     $(".hint").textContent = offer.locked ? "Hush está bloqueada: al guardar te pedirá Touch ID o la contraseña." : "";
 
     const fill = (name, value) => {
@@ -451,8 +512,7 @@
       select.append(option);
     }
     if (previous && [...select.options].some((o) => o.value === previous)) select.value = previous;
-    $("[data-folder]").hidden = !!update || !(offer.groups || []).length;
-    showFolder();
+    if (!(offer.groups || []).length) $("[data-folder]").hidden = true;
     showItem();
   }
 
@@ -552,7 +612,7 @@
       <div><p class="what"></p><p class="detail"></p></div></div>`;
     content.querySelector(".what").textContent = text;
     content.querySelector(".detail").textContent = detail || "";
-    current.root.querySelector("#heading").textContent = "Hush";
+    current.root.querySelector(".titlebar").hidden = true;
     current.timer = setTimeout(() => { if (panel === current) removePanel(); }, warning ? 6000 : 2600);
   }
 

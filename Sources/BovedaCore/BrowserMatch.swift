@@ -81,15 +81,58 @@ public enum BrowserMatch {
         [entry.url] + entry.customFields.filter { $0.key.hasPrefix("KP2A_URL") }.map(\.value.revealedString)
     }
 
-    public static func matches(page: String, entryURL: String) -> Bool {
+    /// `related`: vale también una web asociada que comparte cuenta (live.com para una entrada de microsoft.com).
+    /// Solo para sugerir, rellenar y actualizar; nunca para claves de acceso ni para la web de una entrada nueva.
+    public static func matches(page: String, entryURL: String, related: Bool = false) -> Bool {
         guard let page = address(of: page), let entry = address(of: entryURL) else { return false }
         // Lo guardado para https (o sin esquema) no se manda por una conexión sin cifrar.
         if page.scheme == "http" && entry.scheme == "https" { return false }
-        return site(of: page.host) == site(of: entry.host)
+        let pageSite = site(of: page.host), entrySite = site(of: entry.host)
+        if pageSite == entrySite { return true }
+        return related && page.scheme == "https"
+            && RelatedSites.shareAccount(entry: [entry.host, entrySite], page: [page.host, pageSite])
     }
 
-    public static func matches(page: String, entry: KDBX.Entry, resolve: (String) -> String = { $0 }) -> Bool {
-        urls(of: entry).contains { matches(page: page, entryURL: resolve($0)) }
+    public static func matches(page: String, entry: KDBX.Entry, related: Bool = false, resolve: (String) -> String = { $0 }) -> Bool {
+        urls(of: entry).contains { matches(page: page, entryURL: resolve($0), related: related) }
+    }
+
+    /// Si la entrada solo encaja con la página por ser de una web asociada, el host guardado por el que encaja
+    /// («accounts.google.com» en youtube.com): la extensión lo enseña para que sepas de qué web es la cuenta.
+    public static func relatedHost(page: String, entry: KDBX.Entry, resolve: (String) -> String = { $0 }) -> String? {
+        let saved = urls(of: entry).map(resolve)
+        guard !saved.contains(where: { matches(page: page, entryURL: $0) }) else { return nil }
+        return saved.first { matches(page: page, entryURL: $0, related: true) }.flatMap(host(of:))
+    }
+}
+
+/// Webs que comparten cuenta (lista de Apple más unos grupos a mano, en RelatedSitesData.swift).
+/// Se compara por dominio registrable y solo en https: así una web de un sufijo público o sin cifrar no entra.
+enum RelatedSites {
+    private static let groups: [String: Set<String>] = {
+        var groups: [String: Set<String>] = [:]
+        for group in RelatedSitesData.shared {
+            for site in group { groups[site, default: []].formUnion(group) }
+        }
+        return groups
+    }()
+
+    private static let directed: [String: Set<String>] = {
+        var map: [String: Set<String>] = [:]
+        for pair in RelatedSitesData.directed {
+            for from in pair.from { map[from, default: []].formUnion(pair.to) }
+        }
+        return map
+    }()
+
+    /// ¿Una cuenta guardada para `entry` sirve en `page`? Se mira el host y su dominio registrable de cada lado,
+    /// porque la lista trae algunos hosts concretos (id.atlassian.com) que no valen para todo su dominio.
+    static func shareAccount(entry: [String], page: [String]) -> Bool {
+        // Con y sin «www.»: la lista trae reglas de las dos formas (www.seek.com.au, login.seek.com).
+        let variants = { (host: String) in host.hasPrefix("www.") ? [host, String(host.dropFirst(4))] : [host] }
+        let hosts = entry.flatMap(variants)
+        let pages = Set(page.flatMap(variants))
+        return hosts.contains { !(groups[$0] ?? []).isDisjoint(with: pages) || !(directed[$0] ?? []).isDisjoint(with: pages) }
     }
 }
 

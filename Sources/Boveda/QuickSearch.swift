@@ -372,6 +372,7 @@ struct QuickSearchView: View {
             // Tarjetas y notas no tienen contraseña: se copia su dato principal.
             switch item.entry.kind {
             case .card: copy(item.value(CardField.number), L("Número copiado"))
+            case .identity: copy(FormFill.fullName(item.entry, resolve: { item.vault.resolve($0) }), L("Nombre copiado"))
             case .note: copy(item.entry.notes, L("Nota copiada"))
             case .login: copy(item.value(FieldKey.password), L("Contraseña copiada"))
             }
@@ -449,6 +450,8 @@ private struct QuickRow: View {
         case .card:
             let digits = item.value(CardField.number).filter(\.isNumber)
             return digits.count >= 4 ? "•••• " + digits.suffix(4) : L("Tarjeta")
+        case .identity:
+            return item.entry.identitySubtitle(resolve: { item.vault.resolve($0) })
         case .note:
             return item.entry.notes.split(separator: "\n").first.map(String.init) ?? L("Nota")
         case .login:
@@ -514,6 +517,7 @@ extension EntryKind {
         switch self {
         case .login: return L("contraseña")
         case .card: return L("número")
+        case .identity: return L("nombre")
         case .note: return L("nota")
         }
     }

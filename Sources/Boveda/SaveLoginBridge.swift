@@ -24,7 +24,28 @@ extension BrowserBridge {
     /// La extensión lo pregunta antes de capturar nada: si es que no, la contraseña ni sale de la página.
     static func offersToSave(on page: String) -> Bool {
         guard Preferences.offerToSaveLogins, let site = SaveLogin.siteKey(for: page) else { return false }
-        return !Preferences.neverSaveSites.contains(site)
+        return !Preferences.neverSaveSites.contains(site) && !Preferences.disabledSites.contains(site)
+    }
+
+    /// Se avisa a Ajustes → Navegadores cuando la extensión activa o desactiva Hush en una web.
+    static let disabledSitesChanged = Notification.Name("HushDisabledSitesChanged")
+
+    /// ¿Está Hush desactivado en esta web? La extensión lo pregunta antes de hacer nada en la página.
+    func siteSettings(_ message: [String: Any]) -> [String: Any] {
+        guard let site = SaveLogin.siteKey(for: message["url"] as? String ?? "") else { return ["disabled": false] }
+        return ["disabled": Preferences.disabledSites.contains(site), "site": site]
+    }
+
+    /// «Desactivar en esta web» (o volver a activarla) desde la ventanita de la extensión, por dominio registrable.
+    func setSiteDisabled(_ message: [String: Any]) -> [String: Any] {
+        guard let site = SaveLogin.siteKey(for: message["url"] as? String ?? ""), let disabled = message["disabled"] as? Bool else {
+            return ["error": "bad-request"]
+        }
+        Preferences.disabledSites = disabled
+            ? SaveLogin.adding(site, to: Preferences.disabledSites)
+            : Preferences.disabledSites.filter { $0 != site }
+        NotificationCenter.default.post(name: Self.disabledSitesChanged, object: nil)
+        return ["ok": true, "disabled": disabled, "site": site]
     }
 
     func saveSettings(_ message: [String: Any]) -> [String: Any] {
@@ -45,6 +66,9 @@ extension BrowserBridge {
         let page = message["url"] as? String ?? ""
         let user = message["user"] as? String ?? ""
         let password = message["password"] as? String ?? ""
+        // Contraseña actual en un formulario de cambio de contraseña: sirve para encontrar la entrada si la web
+        // no pide el usuario. Solo se compara; no se guarda.
+        let previous = String((message["previous"] as? String ?? "").prefix(4096))
         guard !password.isEmpty, let host = BrowserMatch.host(of: page) else { return ["error": "bad-request"] }
         guard Self.offersToSave(on: page) else { return ["disabled": true] }
         var reply: [String: Any] = [
@@ -52,18 +76,29 @@ extension BrowserBridge {
             "title": SaveLogin.defaultTitle(for: page),
             "web": SaveLogin.defaultURL(for: page),
         ]
+        // El logo de la web, para el aviso (de la caché de Hush; si falta, la extensión usa el de la pestaña).
+        if let icon = FaviconStore.shared.dataURL(for: SaveLogin.defaultURL(for: page)) { reply["icon"] = icon }
         guard let active = model.vault else {
             reply["locked"] = true
             return reply
         }
         // En cualquiera de las bases abiertas: si ya está, no se pregunta.
-        if model.openVaults.contains(where: { SaveLogin.decide(page: page, user: user, password: password, in: $0) == .known }) {
+        if model.openVaults.contains(where: { SaveLogin.decide(page: page, user: user, password: password, previous: previous, in: $0) == .known }) {
             return ["known": true, "site": reply["site"]!]
         }
-        // Solo se actualiza en la base activa (es la que se guarda).
-        if case let .update(id) = SaveLogin.decide(page: page, user: user, password: password, in: active),
-           let entry = active.locate(id)?.entry {
-            reply["update"] = ["uuid": id.uuidString, "vault": active.url.path, "title": entry.title]
+        // Solo se actualiza en la base activa (es la que se guarda). Si encajan varias, la extensión deja elegir.
+        if case let .update(ids) = SaveLogin.decide(page: page, user: user, password: password, previous: previous, in: active) {
+            let choices: [[String: Any]] = ids.compactMap { id in
+                guard let entry = active.locate(id)?.entry else { return nil }
+                return ["uuid": id.uuidString, "vault": active.url.path, "title": entry.title, "user": active.resolve(entry.userName)]
+            }
+            if let first = choices.first {
+                // Al actualizar, el logo de la cuenta que se cambia.
+                if let id = ids.first, let entry = active.locate(id)?.entry,
+                   let icon = FaviconStore.shared.dataURL(for: active.resolve(entry.url)) { reply["icon"] = icon }
+                reply["update"] = first
+                if choices.count > 1 { reply["choices"] = choices }
+            }
         }
         reply["vaultName"] = active.name
         reply["groups"] = active.root.flattened(excluding: active.excludedFromBrowsing).map { item in
