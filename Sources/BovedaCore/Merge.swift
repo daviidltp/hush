@@ -33,7 +33,14 @@ public extension Vault {
         for item in content.database.root.deletedObjects + other.content.database.root.deletedObjects {
             deleted[item.uuid] = max(deleted[item.uuid] ?? .distantPast, item.deletionTime)
         }
-        func parent(_ id: UUID) -> UUID { id == otherRoot ? root.uuid : id }
+        // Si cada copia creó su propia papelera, la de la otra cuenta como la de aquí (si no, lo borrado reaparecería).
+        let myBin = content.database.meta.recycleBinUUID.flatMap { root.group($0) != nil ? $0 : nil }
+        let otherBin = other.content.database.meta.recycleBinUUID
+        func parent(_ id: UUID) -> UUID {
+            if id == otherRoot { return root.uuid }
+            if let myBin, let otherBin, id == otherBin { return myBin }
+            return id
+        }
         func wasDeleted(_ id: UUID, after times: KDBX.Times?) -> Bool {
             guard let date = deleted[id] else { return false }
             return date >= Self.modified(times)
@@ -44,7 +51,7 @@ public extension Vault {
         content.database.meta.customIcons += other.content.database.meta.customIcons.filter { !icons.contains($0.uuid) }
 
         // 1. Grupos, de arriba abajo para que el padre ya exista.
-        for (group, parentID) in Self.groupsWithParent(other.root) where group.uuid != otherRoot {
+        for (group, parentID) in Self.groupsWithParent(other.root) where group.uuid != otherRoot && parent(group.uuid) == group.uuid {
             if let mine = root.group(group.uuid) {
                 if Self.modified(group.times) > Self.modified(mine.times) {
                     root.mutateGroup(group.uuid) { target in
@@ -57,6 +64,7 @@ public extension Vault {
                 }
                 if (group.times?.locationChanged ?? .distantPast) > (mine.times?.locationChanged ?? .distantPast) {
                     moveGroup(group.uuid, to: parent(parentID), at: group.times?.locationChanged)
+                    root.mutateGroup(group.uuid) { $0.previousParentGroup = group.previousParentGroup }
                 }
             } else if !wasDeleted(group.uuid, after: group.times) {
                 var shell = group
@@ -81,13 +89,17 @@ public extension Vault {
                     merged.history = Self.history(theirs.history, mine.history + [Self.withoutHistory(mine)], limit: limit)
                     summary.updated += 1
                 } else {
+                    // Más antigua o del mismo segundo (KDBX guarda segundos): se queda la de aquí y la otra al historial.
                     merged = mine
-                    let extra = theirsDate < mineDate ? [Self.withoutHistory(theirs)] : []
+                    let other = Self.withoutHistory(theirs)
+                    let extra = other == Self.withoutHistory(mine) ? [] : [other]
                     merged.history = Self.history(mine.history, theirs.history + extra, limit: limit)
                 }
                 // El sitio (grupo) también lo decide quien lo movió más tarde.
                 let moved = (theirs.times?.locationChanged ?? .distantPast) > (mine.times?.locationChanged ?? .distantPast)
                 merged.times?.locationChanged = moved ? theirs.times?.locationChanged : mine.times?.locationChanged
+                // De dónde venía (para restaurar desde la papelera), del mismo lado que el sitio.
+                merged.previousParentGroup = moved ? theirs.previousParentGroup : mine.previousParentGroup
                 if moved, located.group.uuid != parent(parentID), root.group(parent(parentID)) != nil {
                     _ = root.removeEntry(entry.uuid)
                     root.mutateGroup(parent(parentID)) { $0.entries.append(merged) }
@@ -102,14 +114,24 @@ public extension Vault {
             }
         }
 
-        // 3. Lo que la otra borró y aquí no se ha tocado después.
-        for item in other.content.database.root.deletedObjects {
+        // 3. Lo que la otra borró y aquí no se ha tocado después. Primero las entradas; luego los grupos que
+        // quedan vacíos, de los hijos a los padres (se repite mientras se vacíe alguno).
+        let removals = other.content.database.root.deletedObjects
+        for item in removals {
             if let located = locate(item.uuid), item.deletionTime >= Self.modified(located.entry.times) {
                 _ = root.removeEntry(item.uuid)
                 summary.removed += 1
-            } else if let group = root.group(item.uuid), item.uuid != root.uuid, item.deletionTime >= Self.modified(group.times),
-                      group.entries.isEmpty, group.groups.isEmpty {
-                _ = root.removeGroup(item.uuid)
+            }
+        }
+        var removedGroup = true
+        while removedGroup {
+            removedGroup = false
+            for item in removals {
+                if let group = root.group(item.uuid), item.uuid != root.uuid, item.deletionTime >= Self.modified(group.times),
+                   group.entries.isEmpty, group.groups.isEmpty {
+                    _ = root.removeGroup(item.uuid)
+                    removedGroup = true
+                }
             }
         }
 
@@ -138,16 +160,14 @@ extension Vault {
         return copy
     }
 
-    /// Historial juntado: sin repetir versiones (misma fecha de modificación), de la más antigua a la más
+    /// Historial juntado: sin repetir versiones (mismo contenido), de la más antigua a la más
     /// reciente y recortado al límite de la base.
     static func history(_ base: [KDBX.Entry], _ extra: [KDBX.Entry], limit: Int?) -> [KDBX.Entry] {
-        var seen = Set<Date>()
         var all: [KDBX.Entry] = []
         for version in base + extra {
-            let date = modified(version.times)
-            guard !seen.contains(date) else { continue }
-            seen.insert(date)
-            all.append(withoutHistory(version))
+            let plain = withoutHistory(version)
+            guard !all.contains(plain) else { continue }
+            all.append(plain)
         }
         all.sort { modified($0.times) < modified($1.times) }
         if let limit, all.count > limit { all.removeFirst(all.count - limit) }

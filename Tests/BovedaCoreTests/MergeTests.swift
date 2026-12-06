@@ -111,4 +111,45 @@ import Testing
         #expect(mac.locate(id)?.group.uuid == folder)
         #expect(mac.root.group(folder)?.name == "Trabajo")
     }
+
+    @Test func sameSecondEditsKeepBothVersions() throws {
+        var (mac, phone, id) = try pair()
+        let second = Date(timeIntervalSinceNow: 10)
+        mac.updateEntry(id) { $0.set(FieldKey.notes, "Mac") }
+        mac.root.mutateEntry(id) { $0.times?.lastModificationTime = second }
+        phone.updateEntry(id) { $0.set(FieldKey.notes, "móvil") }
+        phone.root.mutateEntry(id) { $0.times?.lastModificationTime = second }
+        mac.merge(from: phone)
+        let entry = try #require(mac.locate(id)?.entry)
+        #expect(entry.notes == "Mac")
+        #expect(entry.history.contains { $0.notes == "móvil" })
+    }
+
+    @Test func separateRecycleBinsBecomeOne() throws {
+        var (mac, phone, id) = try pair()
+        let extra = SaveLogin.makeEntry(title: "Vieja", user: "", password: "x", url: "", notes: "")
+        mac.addEntry(extra, to: mac.root.uuid)
+        phone.addEntry(extra, to: phone.root.uuid)
+        mac.deleteEntry(extra.uuid)   // papelera del Mac
+        phone.deleteEntry(id)         // otra papelera, la del móvil
+        phone.root.mutateEntry(id) { $0.times?.locationChanged = Date(timeIntervalSinceNow: 10) }
+        let bin = try #require(mac.recycleBinUUID)
+        mac.merge(from: phone)
+        #expect(mac.isInRecycleBin(id) && mac.isInRecycleBin(extra.uuid))
+        #expect(mac.root.groups.filter { $0.iconID == 43 }.count == 1)
+        #expect(mac.recycleBinUUID == bin)
+    }
+
+    @Test func deletedFolderTreeIsRemovedChildrenFirst() throws {
+        var (mac, phone, _) = try pair()
+        let outer = mac.addGroup(named: "Fuera", to: mac.root.uuid)
+        let inner = mac.addGroup(named: "Dentro", to: outer)
+        phone = mac
+        let when = Date(timeIntervalSinceNow: 10)
+        _ = phone.root.removeGroup(outer)
+        phone.content.database.root.deletedObjects += [KDBX.DeletedObject(uuid: outer, deletionTime: when), KDBX.DeletedObject(uuid: inner, deletionTime: when)]
+        mac.merge(from: phone)
+        #expect(mac.root.group(outer) == nil && mac.root.group(inner) == nil)
+        #expect(mac.content.database.root.deletedObjects.contains { $0.uuid == outer })
+    }
 }
