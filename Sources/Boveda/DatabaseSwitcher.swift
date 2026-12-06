@@ -12,11 +12,7 @@ struct DatabaseSwitcher: View {
     var body: some View {
         Button { open.toggle() } label: {
             HStack(spacing: 10) {
-                Text(String((model.vault?.name ?? "H").prefix(1)).uppercased())
-                    .font(.ui(13, .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 28, height: 28)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.dynamic(light: 0x1C1C1E, dark: 0x48484A)))
+                AppMark(size: 28)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(model.vault?.name ?? "")
                         .font(.ui(13, .semibold))
