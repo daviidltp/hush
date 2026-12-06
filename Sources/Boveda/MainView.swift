@@ -196,6 +196,7 @@ private struct SidebarView: View {
                 }
                 SidebarLabel(item: .kind(.note), title: L("Notas seguras"), symbol: "doc.text.fill")
                 SidebarLabel(item: .kind(.card), title: L("Tarjetas"), symbol: "creditcard.fill")
+                SidebarLabel(item: .kind(.identity), title: L("Identidades"), symbol: "person.text.rectangle.fill")
                 SidebarLabel(item: .twoFactor, title: L("Códigos 2FA"), symbol: "clock.badge.checkmark.fill")
                 if model.count(.attachments) > 0 {
                     SidebarLabel(item: .attachments, title: L("Adjuntos"), symbol: "paperclip.circle.fill")

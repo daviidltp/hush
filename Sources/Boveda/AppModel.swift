@@ -796,6 +796,7 @@ final class AppModel {
         case .kind(.login): return L("Contraseñas")
         case .kind(.card): return L("Tarjetas")
         case .kind(.note): return L("Notas seguras")
+        case .kind(.identity): return L("Identidades")
         }
     }
 
