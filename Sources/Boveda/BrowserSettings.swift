@@ -10,8 +10,6 @@ struct BrowserSettings: View {
     @State private var relatedSites = Preferences.relatedSites
     @State private var neverSites = Preferences.neverSaveSites
     @State private var disabledSites = Preferences.disabledSites
-    @State private var newDisabledSite = ""
-    @State private var newNeverSite = ""
 
     var body: some View {
         Form {
@@ -60,55 +58,21 @@ struct BrowserSettings: View {
             }
 
             Section {
-                ForEach(neverSites, id: \.self) { site in
-                    HStack {
-                        Text(site)
-                        Spacer()
-                        Button("Quitar") {
-                            Preferences.neverSaveSites.removeAll { $0 == site }
-                            neverSites = Preferences.neverSaveSites
-                        }
-                        .help(L("Volver a ofrecer guardar en \(site)"))
-                    }
-                }
-                HStack {
-                    TextField("", text: $newNeverSite, prompt: Text(verbatim: "ejemplo.com"))
-                        .labelsHidden()
-                        .onSubmit(addNeverSite)
-                    Button("Añadir", action: addNeverSite)
-                        .disabled(siteKey(newNeverSite) == nil)
-                }
+                SiteListEditor(sites: $neverSites) { Preferences.neverSaveSites = $0 }
             } header: {
                 Text("No preguntar en estas webs")
             } footer: {
-                Text("Aquí Hush no ofrece guardar ni actualizar contraseñas, pero sigue sugiriendo y rellenando tus cuentas. Se añaden con «Nunca en esta web» en el aviso de guardar o escribiéndolas aquí. Si quitas una, Hush volverá a preguntar ahí.")
+                Text("Aquí Hush no ofrece guardar ni actualizar contraseñas, pero sigue sugiriendo y rellenando tus cuentas. Una web por línea; se guarda al escribir. También se añaden con «Nunca en esta web» en el aviso de guardar. Si borras una, Hush volverá a preguntar ahí.")
                     .font(.ui(11)).foregroundStyle(Theme.textTertiary)
             }
             .disabled(!offerToSave)
 
             Section {
-                ForEach(disabledSites, id: \.self) { site in
-                    HStack {
-                        Text(site)
-                        Spacer()
-                        Button("Quitar") {
-                            Preferences.disabledSites.removeAll { $0 == site }
-                            disabledSites = Preferences.disabledSites
-                        }
-                        .help(L("Volver a usar Hush en \(site)"))
-                    }
-                }
-                HStack {
-                    TextField("", text: $newDisabledSite, prompt: Text(verbatim: "ejemplo.com"))
-                        .labelsHidden()
-                        .onSubmit(addDisabledSite)
-                    Button("Añadir", action: addDisabledSite)
-                        .disabled(siteKey(newDisabledSite) == nil)
-                }
+                SiteListEditor(sites: $disabledSites) { Preferences.disabledSites = $0 }
             } header: {
                 Text("Hush desactivado en estas webs")
             } footer: {
-                Text("En estas webs la extensión no hace nada en la página: ni sugiere cuentas, ni rellena, ni ofrece guardar. Útil si ahí usas otro gestor de contraseñas. También puedes desactivarla desde la extensión, en la web abierta. El cambio se nota al recargar la web.")
+                Text("En estas webs la extensión no hace nada en la página: ni sugiere cuentas, ni rellena, ni ofrece guardar. Una web por línea; se guarda al escribir. Útil si ahí usas otro gestor de contraseñas. También puedes desactivarla desde la extensión, en la web abierta. El cambio se nota al recargar la web.")
                     .font(.ui(11)).foregroundStyle(Theme.textTertiary)
             }
 
@@ -146,28 +110,6 @@ struct BrowserSettings: View {
         }
     }
 
-    /// Dominio registrable de lo que escribes («www.superwall.com», «https://app.revenuecat.com/…» o «superwall.com»).
-    private func siteKey(_ text: String) -> String? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !trimmed.isEmpty, !trimmed.contains(" ") else { return nil }
-        let site = SaveLogin.siteKey(for: trimmed.contains("://") ? trimmed : "https://\(trimmed)")
-        return site?.contains(".") == true ? site : nil
-    }
-
-    private func addNeverSite() {
-        guard let site = siteKey(newNeverSite) else { return }
-        Preferences.neverSaveSites = SaveLogin.adding(site, to: Preferences.neverSaveSites)
-        neverSites = Preferences.neverSaveSites
-        newNeverSite = ""
-    }
-
-    private func addDisabledSite() {
-        guard let site = siteKey(newDisabledSite) else { return }
-        Preferences.disabledSites = SaveLogin.adding(site, to: Preferences.disabledSites)
-        disabledSites = Preferences.disabledSites
-        newDisabledSite = ""
-    }
-
     private func step<Accessory: View>(_ number: String, _ text: String, @ViewBuilder accessory: () -> Accessory) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(number).font(.ui(12, .semibold)).foregroundStyle(Theme.textTertiary).frame(width: 14)
@@ -175,5 +117,56 @@ struct BrowserSettings: View {
             Spacer(minLength: 8)
             accessory()
         }
+    }
+}
+
+/// Lista de webs como texto: una por línea, guardada al escribir. Cada línea vale como dominio
+/// («superwall.com»), con www o como dirección entera; se guarda su dominio registrable.
+private struct SiteListEditor: View {
+    @Binding var sites: [String]
+    let save: ([String]) -> Void
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextEditor(text: $text)
+            .font(.ui(13))
+            .scrollContentBackground(.hidden)
+            .scrollIndicators(.never)
+            .focused($focused)
+            .frame(minHeight: 72)
+            .overlay(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text(verbatim: "ejemplo.com")
+                        .font(.ui(13)).foregroundStyle(Theme.textTertiary)
+                        .padding(.leading, 5).allowsHitTesting(false)
+                }
+            }
+            .onAppear { text = sites.joined(separator: "\n") }
+            .onChange(of: text) {
+                let parsed = Self.parse(text)
+                guard parsed != sites else { return }
+                sites = parsed
+                save(parsed)
+            }
+            // Si la extensión añade una web con Ajustes abierto, se ve aquí (sin pisar lo que escribes).
+            .onChange(of: sites) {
+                if Self.parse(text) != sites, !focused { text = sites.joined(separator: "\n") }
+            }
+            // Al salir del campo, el texto queda ordenado y sin líneas que no son webs.
+            .onChange(of: focused) {
+                if !focused { text = sites.joined(separator: "\n") }
+            }
+    }
+
+    static func parse(_ text: String) -> [String] {
+        var seen = Set<String>()
+        return text.split(whereSeparator: \.isNewline).compactMap { line in
+            let trimmed = line.trimmingCharacters(in: .whitespaces).lowercased()
+            guard !trimmed.isEmpty, !trimmed.contains(" ") else { return nil }
+            guard let site = SaveLogin.siteKey(for: trimmed.contains("://") ? trimmed : "https://\(trimmed)"),
+                  site.contains("."), seen.insert(site).inserted else { return nil }
+            return site
+        }.sorted()
     }
 }
