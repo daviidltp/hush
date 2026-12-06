@@ -621,7 +621,7 @@
   "contraseña": "mot de passe",
   "copiar": "copier",
   "dar a «%@» acceso a tus cuentas": "donner à « %@ » l’accès à vos comptes",
-  "dejar que «%@» use la contraseña de «%@»": "laisser « %@ » utiliser le mot de passe de « %@ »",
+  "darle a «%@» tu contraseña de «%@» para que la use sin verla": "donner à « %@ » ton mot de passe « %@ » pour qu’il l’utilise sans le voir",
   "demasiados intentos fallidos. Escribe la contraseña.": "trop de tentatives échouées. Saisissez le mot de passe.",
   "este Mac no tiene Secure Enclave": "ce Mac n’a pas de Secure Enclave",
   "https://": "https://",

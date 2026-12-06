@@ -272,7 +272,8 @@ final class AgentBridge {
         defer { confirming.remove(grant) }
         NSApp.activate()
         let context = LAContext()
-        let reason = L("dejar que «\(agent.name)» use la contraseña de «\(title)»")
+        // macOS lo muestra como «La app Hush está intentando <esto>»: quien pide es el agente y quien da, Hush.
+        let reason = L("darle a «\(agent.name)» tu contraseña de «\(title)» para que la use sin verla")
         let ok = await withCheckedContinuation { continuation in
             context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in continuation.resume(returning: ok) }
         }
