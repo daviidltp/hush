@@ -18,6 +18,7 @@
   // Icono de la app, incrustado al armar la extensión (así la web no puede detectar la extensión por sus archivos).
   const APP_ICON = "__ICON__";
   const SVG = (path) => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+  const UNLOCK_ICON = SVG('<rect x="3.5" y="7" width="9" height="6.5" rx="1.6"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 4.8-1"/>');
   const LOCK_ICON = SVG('<rect x="3.5" y="7" width="9" height="6.5" rx="1.6"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/>');
   const RETURN_ICON = SVG('<path d="M12.5 3.5v4.5a2 2 0 0 1-2 2H4"/><path d="M6.5 7.5 4 10l2.5 2.5"/>');
 
@@ -188,7 +189,7 @@
     shadow.innerHTML = `<style>
       :host { all: initial; }
       .menu { --bg: #ffffff; --fill: #f2f2f2; --hover: #f4f4f4; --selected: #ececec; --border: #ececec; --border-strong: #d4d4d4;
-        --text: #0d0d0d; --text-2: #595959; --text-3: #6d6d6d; --primary: #0d0d0d; --on-primary: #ffffff;
+        --text: #0d0d0d; --text-2: #595959; --text-3: #6d6d6d; --primary: #0d0d0d; --on-primary: #ffffff; --link: #0a6cff;
         --shadow: 0 16px 40px rgba(0,0,0,.14), 0 3px 10px rgba(0,0,0,.06);
         box-sizing: border-box; background: var(--bg); color: var(--text); overflow: hidden; padding: 6px;
         border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow);
@@ -202,7 +203,7 @@
       @media (prefers-reduced-motion: reduce) { .menu.in, .menu.above.in { animation: none; } }
       @media (prefers-color-scheme: dark) {
         .menu { --bg: #101213; --fill: #1c1c1c; --hover: #191a1b; --selected: #232526; --border: #242424; --border-strong: #383838;
-          --text: #fafafa; --text-2: #b4b4b4; --text-3: #999999; --primary: #ffffff; --on-primary: #050505;
+          --text: #fafafa; --text-2: #b4b4b4; --text-3: #999999; --primary: #ffffff; --on-primary: #050505; --link: #74b9e8;
           --shadow: 0 16px 40px rgba(0,0,0,.55), 0 3px 10px rgba(0,0,0,.35); }
       }
       svg { width: 16px; height: 16px; display: block; }
@@ -229,14 +230,14 @@
       .key svg { width: 13px; height: 13px; }
       .row.on .key { display: flex; }
       .more { padding: 6px 8px 4px; color: var(--text-3); font-size: 12px; }
-      .lock { display: flex; gap: 12px; align-items: center; padding: 6px 8px 12px; }
-      .lock .tile svg { width: 18px; height: 18px; }
-      .lock .user { white-space: normal; }
-      .unlock { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; box-sizing: border-box;
-        height: 38px; border: 0; border-radius: 999px; background: var(--primary); color: var(--on-primary);
-        font: inherit; font-weight: 600; cursor: pointer; }
-      .unlock:hover, .unlock.on { opacity: .88; }
-      .unlock.on { outline: 2px solid var(--text-3); outline-offset: 2px; }
+      /* Bloqueada, como Bitwarden: una frase, una línea y la acción en azul (Theme.blue). */
+      .lockmsg { padding: 8px 10px 10px; color: var(--text-2); font-size: 14px; }
+      .divider { height: 1px; margin: 0 4px 4px; background: var(--border); }
+      .unlock { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; padding: 9px 10px;
+        border: 0; border-radius: 10px; background: transparent; color: var(--link); font: inherit; font-size: 14px; font-weight: 600;
+        text-align: left; cursor: pointer; }
+      .unlock:hover { background: var(--hover); }
+      .unlock.on { background: var(--selected); }
     </style><div class="menu" role="listbox" aria-label="Hush"></div>`;
     document.documentElement.appendChild(host);
     host.addEventListener("mousedown", (event) => event.preventDefault()); // no quitar el foco al campo
@@ -327,23 +328,16 @@
   function render() {
     const menu = shadow.querySelector(".menu");
     menu.textContent = "";
-    menu.append(header());
-
     if (locked) {
-      // Bloqueada: lo dice claro y ofrece desbloquear.
-      const box = el("div", "lock");
-      const icon = el("span", "tile");
-      icon.innerHTML = LOCK_ICON;
-      const text = el("span", "text");
-      text.append(el("div", "title", "Hush está bloqueada"), el("div", "user", "Desbloquéala para ver tus cuentas de esta web."));
-      box.append(icon, text);
+      // Bloqueada, como Bitwarden: lo dice en una frase y debajo, tras una línea, la acción de desbloquear.
       const button = el("button", "unlock" + (highlighted === 0 ? " on" : ""));
       button.type = "button";
-      button.innerHTML = LOCK_ICON;
+      button.innerHTML = UNLOCK_ICON;
       button.append("Desbloquear Hush");
       onTrustedClick(button, unlockAndWait);
-      menu.append(box, button);
+      menu.append(el("div", "lockmsg", "Desbloquea Hush para ver tus cuentas de esta web."), el("div", "divider"), button);
     } else {
+      menu.append(header());
       entries.slice(0, MAX_ROWS).forEach((entry, index) => menu.append(row(entry, index)));
       if (entries.length > MAX_ROWS) {
         const rest = entries.length - MAX_ROWS;
