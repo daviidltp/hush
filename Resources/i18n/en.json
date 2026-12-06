@@ -636,5 +636,15 @@
   "En estas webs la extensión no hace nada en la página: ni sugiere cuentas, ni rellena, ni ofrece guardar. Útil si ahí usas otro gestor de contraseñas. También puedes desactivarla desde la extensión, en la web abierta. El cambio se nota al recargar la web.": "On these websites the extension does nothing on the page: no suggestions, no autofill, no offer to save. Useful if you use another password manager there. You can also turn it off from the extension on the open website. The change applies when you reload the page.",
   "Aquí Hush no ofrece guardar ni actualizar contraseñas, pero sigue sugiriendo y rellenando tus cuentas. Se añaden con «Nunca en esta web» en el aviso de guardar o escribiéndolas aquí. Si quitas una, Hush volverá a preguntar ahí.": "Hush won't offer to save or update passwords on these websites, but it still suggests and fills your accounts. Add them with “Never on this website” in the save prompt or type them here. Remove one and Hush will ask there again.",
   "Sugerir cuentas en webs asociadas": "Suggest accounts on related websites",
-  "Algunas webs comparten cuenta: la de microsoft.com sirve en live.com, hotmail.com u outlook.com; la de amazon.es, en amazon.com. Encendido, Hush también sugiere y rellena ahí tus cuentas, solo en conexiones cifradas (https). La lista es la que publica Apple para los gestores de contraseñas, más unos pocos grupos grandes.": "Some websites share accounts: a microsoft.com account works on live.com, hotmail.com or outlook.com; an amazon.es one on amazon.com. When on, Hush also suggests and fills your accounts there, only over encrypted connections (https). The list is the one Apple publishes for password managers, plus a few large groups."
+  "Algunas webs comparten cuenta: la de microsoft.com sirve en live.com, hotmail.com u outlook.com; la de amazon.es, en amazon.com. Encendido, Hush también sugiere y rellena ahí tus cuentas, solo en conexiones cifradas (https). La lista es la que publica Apple para los gestores de contraseñas, más unos pocos grupos grandes.": "Some websites share accounts: a microsoft.com account works on live.com, hotmail.com or outlook.com; an amazon.es one on amazon.com. When on, Hush also suggests and fills your accounts there, only over encrypted connections (https). The list is the one Apple publishes for password managers, plus a few large groups.",
+  "Combinado: %lld nuevas, %lld actualizadas, %lld borradas": "Merged: %lld new, %lld updated, %lld deleted",
+  "Combinar": "Merge",
+  "Combinar con otra base…": "Merge with Another Database…",
+  "Contraseña de «%@»": "Password for “%@”",
+  "Elige la base de datos que quieres combinar con «%@».": "Choose the database you want to merge with “%@”.",
+  "Elige otro archivo": "Choose another file",
+  "Esa base de datos usa otra contraseña maestra.": "That database uses a different master password.",
+  "Esa es la base de datos que ya tienes abierta.": "That is the database you already have open.",
+  "Juntado con los cambios de otro dispositivo": "Merged with changes from another device",
+  "No había nada nuevo que combinar": "There was nothing new to merge"
 }

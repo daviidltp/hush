@@ -1046,6 +1046,7 @@ final class AppModel {
 
     private func runSaves() async {
         defer { saveTask = nil }
+        var merges = 0
         while let snapshot = pendingSnapshot {
             pendingSnapshot = nil
             do {
@@ -1060,6 +1061,12 @@ final class AppModel {
                 if pendingSnapshot?.url == snapshot.url { pendingSnapshot?.adoptSavedFingerprint(fingerprint) }
                 sessions[snapshot.url]?.adoptSavedFingerprint(fingerprint)
             } catch VaultError.changedOnDisk {
+                // Cambió en otro dispositivo mientras había cambios aquí: se juntan las dos versiones y se vuelve a
+                // guardar. Si sigue cambiando (o no se puede abrir con esta clave), el aviso de siempre.
+                if merges < 2, await mergeWithDisk(snapshot.url) {
+                    merges += 1
+                    continue
+                }
                 let latest = pendingSnapshot?.url == snapshot.url ? pendingSnapshot! : snapshot
                 pendingSnapshot = nil
                 unsavedURLs.insert(snapshot.url)
@@ -1079,6 +1086,71 @@ final class AppModel {
             }
         }
         saveState = .saved
+    }
+
+    /// Junta lo que hay aquí con el archivo, que ha cambiado fuera (iCloud, Dropbox, el móvil): entrada a entrada,
+    /// gana la versión más reciente y la otra queda en el historial (ver `Vault.merge`). Deja listo el guardado.
+    private func mergeWithDisk(_ url: URL) async -> Bool {
+        if let other = pendingSnapshot, other.url != url { return false } // otra base esperando: no se pisa
+        guard let unlock = openVault(url)?.unlock,
+              let disk = try? await Task.detached(priority: .userInitiated, operation: { try Vault.open(url: url, unlock: unlock) }).value
+        else { return false }
+        // Sin esperas desde aquí: lo último en memoria (también lo que hayas tocado mientras se leía) se junta con el disco.
+        guard var latest = openVault(url) else { return false }
+        let before = visibleEntries
+        let summary = latest.merge(from: disk)
+        latest.adoptSavedFingerprint(disk.diskFingerprint)
+        if vault?.url == url {
+            vault = latest
+            revision += 1
+            reconcileSelection(previous: before)
+        }
+        if sessions[url] != nil { sessions[url] = latest }
+        pendingSnapshot = latest
+        if !summary.isEmpty { showToast(L("Juntado con los cambios de otro dispositivo")) }
+        return true
+    }
+
+    /// «Combinar con otra base…»: mete aquí las entradas de otro archivo .kdbx (otra copia de esta base o una
+    /// distinta), con las mismas reglas que al juntar los cambios de otro dispositivo.
+    func mergeFromFilePanel() {
+        guard let current = vault else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "kdbx") ?? .data]
+        panel.message = L("Elige la base de datos que quieres combinar con «\(current.name)».")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard url.standardizedFileURL != current.url.standardizedFileURL else {
+            alert = AlertMessage(title: L("Elige otro archivo"), message: L("Esa es la base de datos que ya tienes abierta."))
+            return
+        }
+        // Primero con la misma contraseña (lo normal en otra copia de la misma base); si no, se pide.
+        var unlock = current.unlock
+        var other = try? Vault.open(url: url, unlock: unlock)
+        while other == nil {
+            let ask = NSAlert()
+            ask.messageText = L("Contraseña de «\(url.lastPathComponent)»")
+            ask.informativeText = L("Esa base de datos usa otra contraseña maestra.")
+            let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+            ask.accessoryView = field
+            ask.addButton(withTitle: L("Combinar"))
+            ask.addButton(withTitle: L("Cancelar"))
+            ask.window.initialFirstResponder = field
+            guard ask.runModal() == .alertFirstButtonReturn else { return }
+            unlock = UnlockData(masterPassword: field.stringValue)
+            do {
+                other = try Vault.open(url: url, unlock: unlock)
+            } catch VaultError.wrongCredentials {
+                continue
+            } catch {
+                alert = AlertMessage(title: L("No se ha podido abrir"), message: error.localizedDescription)
+                return
+            }
+        }
+        guard let other else { return }
+        var summary = MergeSummary()
+        mutate { summary = $0.merge(from: other) }
+        showToast(summary.isEmpty ? L("No había nada nuevo que combinar")
+                  : L("Combinado: \(summary.added) nuevas, \(summary.updated) actualizadas, \(summary.removed) borradas"))
     }
 
     /// Vuelve a leer el archivo del disco con la misma clave (por ejemplo, tras sincronizar desde el móvil).
