@@ -4,36 +4,15 @@ import SwiftUI
 
 // MARK: - Agentes que se pueden conectar
 
-/// Agentes con su orden para conectar `hush-agent` como servidor MCP.
+/// Agentes cuyos logos se muestran. Todos se conectan con el mismo mensaje (`AgentConnectPrompt`).
 enum AgentKind: String, CaseIterable, Identifiable {
     case claude, codex, gemini, other
 
     var id: String { rawValue }
 
-    var name: String {
-        switch self {
-        case .claude: return "Claude Code"
-        case .codex: return "Codex"
-        case .gemini: return "Gemini CLI"
-        case .other: return L("Otros")
-        }
-    }
-
-    /// Lo que se copia: una orden para la Terminal o, para otros agentes, la configuración MCP en JSON.
-    func command(_ path: String) -> String {
-        switch self {
-        case .claude: return "claude mcp add --scope user hush -- \"\(path)\""
-        case .codex: return "codex mcp add hush -- \"\(path)\""
-        case .gemini: return "gemini mcp add --scope user hush \"\(path)\""
-        case .other: return "{\n  \"mcpServers\": {\n    \"hush\": { \"command\": \"\(path)\" }\n  }\n}"
-        }
-    }
-
-    var hint: String {
-        switch self {
-        case .other: return L("Cursor, Windsurf y cualquier agente con MCP: añade esto a su configuración.")
-        default: return L("Pégala en la Terminal y reinicia el agente.")
-        }
+    /// Lo que se pega en cualquier agente para que conecte `hush-agent` como servidor MCP él solo.
+    static func setupPrompt(_ path: String) -> String {
+        L("Configura Hush como servidor MCP para todos mis proyectos. Se llama «hush», funciona por stdio, no lleva argumentos y su orden es \"\(path)\". Si tienes una orden para añadir servidores MCP (como claude mcp add --scope user, codex mcp add o gemini mcp add --scope user), úsala; si no, añádelo a tu configuración de MCP. Avísame cuando esté y dime si tengo que reiniciarte.")
     }
 }
 
@@ -77,15 +56,17 @@ struct AgentLogo: View {
     }
 }
 
-/// La orden de un agente en monoespaciada, con el botón de copiar.
+/// Un texto para copiar, con su botón.
 struct AgentCommandBox: View {
     let text: String
     @State private var copied = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
+            // Se ve el principio; se copia entero.
             Text(verbatim: text)
-                .font(.mono(11.5))
+                .font(.ui(12.5))
+                .lineLimit(3)
                 .foregroundStyle(Theme.text)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
@@ -99,7 +80,7 @@ struct AgentCommandBox: View {
                     withAnimation(.easeOut(duration: 0.15)) { copied = false }
                 }
             } label: {
-                Label(copied ? L("Copiada") : L("Copiar"), systemImage: copied ? "checkmark" : "doc.on.doc")
+                Label(copied ? L("Copiado") : L("Copiar"), systemImage: copied ? "checkmark" : "doc.on.doc")
             }
             .buttonStyle(GButtonStyle(kind: copied ? .secondary : .primary, compact: true))
         }
@@ -111,40 +92,20 @@ struct AgentCommandBox: View {
     }
 }
 
-/// Selector de agente (logo + nombre) y su orden.
-struct AgentConnectPicker: View {
-    @Binding var kind: AgentKind
+/// Los logos de los agentes y el mensaje que los configura, con el botón de copiar.
+struct AgentConnectPrompt: View {
     let path: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                ForEach(AgentKind.allCases) { item in
-                    Button { kind = item } label: {
-                        VStack(spacing: 8) {
-                            AgentLogo(kind: item, size: 34)
-                            Text(verbatim: item.name)
-                                .font(.ui(12, .medium))
-                                .foregroundStyle(item == kind ? Theme.text : Theme.textSecondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(item == kind ? Theme.backgroundSubtle : Theme.background))
-                        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(item == kind ? Theme.text.opacity(0.85) : Theme.border, lineWidth: item == kind ? 1.5 : 1))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(verbatim: item.name))
-                    .accessibilityAddTraits(item == kind ? .isSelected : [])
-                }
+            HStack(spacing: 6) {
+                ForEach(AgentKind.allCases) { AgentLogo(kind: $0, size: 28) }
             }
-            AgentCommandBox(text: kind.command(path))
-                .id(kind)
-            Text(verbatim: kind.hint)
+            AgentCommandBox(text: AgentKind.setupPrompt(path))
+            Text("Sirve para Claude Code, Codex, Gemini CLI, Cursor y cualquier agente con MCP.")
                 .font(.ui(11.5))
                 .foregroundStyle(Theme.textTertiary)
         }
-        .animation(.easeOut(duration: 0.15), value: kind)
     }
 }
 
@@ -155,7 +116,6 @@ struct AgentOnboarding: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var page = 0
-    @State private var agent: AgentKind = .claude
 
     var body: some View {
         VStack(spacing: 0) {
@@ -268,8 +228,8 @@ struct AgentOnboarding: View {
 
     private var connect: some View {
         VStack(spacing: 22) {
-            header(title: "Conecta tu agente", subtitle: agent == .other ? "Copia la configuración y añádela a tu agente. Se hace una vez." : "Copia la orden y pégala en la Terminal. Se hace una vez.")
-            AgentConnectPicker(kind: $agent, path: AgentBridge.agentURL.path)
+            header(title: "Conecta tu agente", subtitle: "Copia este mensaje y pégaselo a tu agente. Se configura solo, una vez.")
+            AgentConnectPrompt(path: AgentBridge.agentURL.path)
             HStack(spacing: 10) {
                 Image(systemName: "hand.raised.fill")
                     .font(.ui(13))

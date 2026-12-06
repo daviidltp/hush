@@ -8,7 +8,6 @@ struct AgentSettings: View {
     @State private var enabled = Preferences.agentsEnabled
     @State private var approved = AgentBridge.approved
     @State private var log = AgentBridge.log
-    @State private var agent: AgentKind = .claude
     @State private var onboarding = false
 
     var body: some View {
@@ -24,7 +23,7 @@ struct AgentSettings: View {
             }
 
             SettingsSection("Conectar un agente") {
-                AgentConnectPicker(kind: $agent, path: AgentBridge.agentURL.path)
+                AgentConnectPrompt(path: AgentBridge.agentURL.path)
                     .padding(14)
             }
             .disabled(!enabled)
