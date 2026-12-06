@@ -148,7 +148,10 @@ async function handle(message, sender) {
       case "list": {
         const reply = await call("list", { url });
         // El favicon de la pestaña para el menú del campo (solo en la página principal: un iframe es otra web).
-        if (reply.entries?.length && sender.frameId === 0) reply.icon = await siteIcon(sender.tab);
+        // Sin esperar más de 300 ms: si tarda, la lista sale con la inicial de cada cuenta.
+        if (reply.entries?.length && sender.frameId === 0) {
+          reply.icon = await Promise.race([siteIcon(sender.tab), new Promise((resolve) => setTimeout(() => resolve(null), 300))]);
+        }
         return reply;
       }
       case "fill":

@@ -8,8 +8,11 @@
 
   const USER_HINT = /user|email|e-mail|mail|login|log-in|signin|sign-in|account|usuario|correo|identifier|nif|dni|cuenta|phone|tel[eé]fono|m[oó]vil/i;
   const NOT_LOGIN = /search|buscar|query|coupon|cupon|captcha|otp|totp|one-time|code|codigo|código|newsletter|subscribe|suscri/i;
-  // Botón que sigue a un usuario suelto en un inicio de sesión en dos pasos (no «Suscribirse»).
-  const NEXT_WORDS = /log.?in|sign.?in|iniciar|inicia|entrar|acceder|accede|continu|next|siguiente|submit|enviar/i;
+  // Señales de un inicio de sesión en dos pasos (y no de un boletín): el botón dice «Entrar», «Iniciar sesión»…;
+  // o dice «Siguiente»/«Continuar» y el campo o su formulario hablan de cuenta o de sesión.
+  const LOGIN_BUTTON = /log.?in|sign.?in|iniciar|inicia|entrar|acceder|accede/i;
+  const NEXT_BUTTON = /continu|next|siguiente/i;
+  const LOGIN_CONTEXT = /user|login|log-in|signin|sign-in|account|usuario|identifier|cuenta|auth|session|sesi[oó]n/i;
   const MAX_ROWS = 6;
 
   // Icono de la app, incrustado al armar la extensión (así la web no puede detectar la extensión por sus archivos).
@@ -89,8 +92,12 @@
     if (!box) return false;
     const others = inputs(box).filter((input) => input !== el && textType(input));
     if (others.length || [...box.querySelectorAll("textarea, select")].some(visible)) return false;
-    return [...box.querySelectorAll('button, input[type="submit"], [role="button"]')].some((button) =>
-      NEXT_WORDS.test([button.textContent, button.value, button.getAttribute("aria-label")].join(" ").slice(0, 200)));
+    const labels = [...box.querySelectorAll('button, input[type="submit"], [role="button"]')]
+      .map((button) => [button.textContent, button.value, button.getAttribute("aria-label")].join(" ").slice(0, 200));
+    if (labels.some((label) => LOGIN_BUTTON.test(label))) return true;
+    const context = [hints(el), box.id, box.getAttribute("name"), box.getAttribute("action"), box.className,
+      location.hostname, location.pathname, document.title].join(" ");
+    return labels.some((label) => NEXT_BUTTON.test(label)) && LOGIN_CONTEXT.test(context);
   }
 
   /// Formulario del campo o, si no tiene, el bloque más cercano que contiene un botón (hasta seis niveles).
@@ -544,7 +551,7 @@
   }
 
   document.addEventListener("focusin", (event) => {
-    if (event.target === host || event.target === badgeHost) return;
+    if (!event.isTrusted || event.target === host || event.target === badgeHost) return;
     const field = event.composedPath()[0];
     if (current && current !== field) hide();
     watcher?.disconnect();
@@ -564,6 +571,7 @@
   // la cerraras con Esc). Si aún no había icono (la web enfocó el campo antes de cargar Hush), se pone.
   let focusedBeforeClick = null;
   document.addEventListener("mousedown", (event) => {
+    if (!event.isTrusted) return;
     focusedBeforeClick = focusedInput();
     if (isOpen() && event.target !== host && event.target !== badgeHost && event.composedPath()[0] !== current) hide();
   }, true);
@@ -571,7 +579,7 @@
     if (!event.isTrusted) return;
     const field = event.composedPath()[0];
     if (!(field instanceof HTMLInputElement) || field !== focusedInput() || !isLoginField(field)) return;
-    if (field === focusedBeforeClick && !isOpen() && badgeField) {
+    if (field === focusedBeforeClick && !isOpen() && badgeField && isClearLogin(field)) {
       dismissed.delete(field);
       show(field);
     } else if (!badgeField) {
