@@ -199,6 +199,8 @@ struct AppCommands: Commands {
             Button("Guardar una copia como…") { model.saveCopyPanel() }
                 .keyboardShortcut("s", modifiers: [.command, .shift])
                 .disabled(!unlocked)
+            Button("Combinar con otra base…") { model.mergeFromFilePanel() }
+                .disabled(!unlocked)
             Divider()
             Button("Importar contraseñas…") { model.importPasswords() }.disabled(!unlocked)
             Button("Exportar a CSV…") { model.export(withAttachments: false) }.disabled(!unlocked)
