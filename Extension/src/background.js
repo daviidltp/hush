@@ -70,6 +70,29 @@ async function call(type, payload = {}, timeout = 10000) {
   });
 }
 
+/// Favicon de la pestaña como data: URL, para el menú del campo. Sale de la caché del navegador (ya lo cargó para
+/// la pestaña), sin cookies, y la web no puede detectar la extensión por sus archivos.
+const iconCache = new Map();
+async function siteIcon(tab) {
+  const source = tab?.favIconUrl;
+  if (!source || !/^(https:|data:image\/)/.test(source)) return null;
+  if (iconCache.has(source)) return iconCache.get(source);
+  let icon = null;
+  try {
+    const response = await fetch(source, { cache: "force-cache", credentials: "omit" });
+    const type = response.headers.get("content-type") || "";
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (response.ok && (type.startsWith("image/") || source.startsWith("data:")) && bytes.length < 65536) {
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+      icon = `data:${type.split(";")[0] || "image/png"};base64,${btoa(binary)}`;
+    }
+  } catch {}
+  if (iconCache.size > 50) iconCache.clear();
+  iconCache.set(source, icon);
+  return icon;
+}
+
 async function activeTab() {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   return tab;
@@ -122,8 +145,12 @@ async function handle(message, sender) {
       // Para saber si la web está desactivada (contesta «disabled» arriba).
       case "site-check":
         return { ok: true };
-      case "list":
-        return call("list", { url });
+      case "list": {
+        const reply = await call("list", { url });
+        // El favicon de la pestaña para el menú del campo (solo en la página principal: un iframe es otra web).
+        if (reply.entries?.length && sender.frameId === 0) reply.icon = await siteIcon(sender.tab);
+        return reply;
+      }
       case "fill":
         return call("fill", { uuid: message.uuid, vault: message.vault, url, explicit: false });
       case "unlock":
