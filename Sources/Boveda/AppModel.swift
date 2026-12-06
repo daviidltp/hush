@@ -1203,12 +1203,13 @@ final class AppModel {
 
     func resolved(_ text: String) -> String { vault?.resolve(text) ?? text }
 
-    /// ⌘C: el dato principal según el tipo (contraseña, número de tarjeta o nota), como la búsqueda rápida.
+    /// ⌘C: el dato principal según el tipo (contraseña, número de tarjeta, nombre o nota), como la búsqueda rápida.
     func copyPassword() {
         guard let entry = selectedEntry?.entry else { return }
         switch entry.kind {
         case .login: copy(value(FieldKey.password, of: entry), label: L("Contraseña"))
         case .card: copy(value(CardField.number, of: entry), label: L("Número"))
+        case .identity: copy(FormFill.fullName(entry, resolve: resolved), label: L("Nombre"))
         case .note: copy(entry.notes, label: L("Nota"))
         }
     }

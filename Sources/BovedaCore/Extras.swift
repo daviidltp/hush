@@ -7,13 +7,24 @@ import KDBXKit
 /// KDBX no tiene tipos: se guarda en los datos propios de la entrada (invisibles para otras apps)
 /// y los campos son campos personalizados normales, así se leen en cualquier app KeePass.
 public enum EntryKind: String, CaseIterable, Sendable {
-    case login, card, note
+    case login, card, identity, note
 
     public var label: String {
         switch self {
         case .login: return L("Inicio de sesión")
         case .card: return L("Tarjeta")
+        case .identity: return L("Identidad")
         case .note: return L("Nota segura")
+        }
+    }
+
+    /// Nombre corto para selectores estrechos (el de cuatro opciones del iPhone).
+    public var shortLabel: String {
+        switch self {
+        case .login: return L("Contraseña")
+        case .card: return L("Tarjeta")
+        case .identity: return L("Identidad")
+        case .note: return L("Nota")
         }
     }
 
@@ -21,7 +32,26 @@ public enum EntryKind: String, CaseIterable, Sendable {
         switch self {
         case .login: return "key.horizontal"
         case .card: return "creditcard"
+        case .identity: return "person.text.rectangle"
         case .note: return "note.text"
+        }
+    }
+
+    /// Campos propios del tipo (se guardan como campos personalizados con estos nombres).
+    public var fieldKeys: [String] {
+        switch self {
+        case .card: return CardField.all
+        case .identity: return IdentityField.all
+        case .login, .note: return []
+        }
+    }
+
+    /// Los que se guardan ocultos (protegidos en el archivo).
+    public var secretKeys: Set<String> {
+        switch self {
+        case .card: return CardField.secret
+        case .identity: return IdentityField.secret
+        case .login, .note: return []
         }
     }
 }
@@ -34,6 +64,26 @@ public enum CardField {
     public static let pin = "PIN"
     public static let all = [holder, number, expiry, cvv, pin]
     public static let secret: Set<String> = [number, cvv, pin]
+}
+
+/// Datos personales para rellenar formularios (envíos, registros, reservas).
+public enum IdentityField {
+    public static let firstName = "Nombre"
+    public static let lastName = "Apellidos"
+    public static let email = "Correo"
+    public static let phone = "Teléfono"
+    public static let document = "DNI/NIE"
+    public static let birthDate = "Fecha de nacimiento"
+    public static let street = "Calle"
+    public static let streetExtra = "Número y piso"
+    public static let postalCode = "Código postal"
+    public static let city = "Ciudad"
+    public static let province = "Provincia"
+    public static let country = "País"
+    public static let company = "Empresa"
+    public static let all = [firstName, lastName, email, phone, document, birthDate,
+                             street, streetExtra, postalCode, city, province, country, company]
+    public static let secret: Set<String> = [document]
 }
 
 public extension KDBX.Entry {
@@ -137,6 +187,19 @@ public extension KDBX.Entry {
         case CardField.holder: return L("Titular")
         case CardField.number: return L("Número de tarjeta")
         case CardField.expiry: return L("Caducidad")
+        case IdentityField.firstName: return L("Nombre")
+        case IdentityField.lastName: return L("Apellidos")
+        case IdentityField.email: return L("Email")
+        case IdentityField.phone: return L("Teléfono")
+        case IdentityField.document: return L("DNI/NIE")
+        case IdentityField.birthDate: return L("Fecha de nacimiento")
+        case IdentityField.street: return L("Calle")
+        case IdentityField.streetExtra: return L("Número y piso")
+        case IdentityField.postalCode: return L("Código postal")
+        case IdentityField.city: return L("Ciudad")
+        case IdentityField.province: return L("Provincia")
+        case IdentityField.country: return L("País")
+        case IdentityField.company: return L("Empresa")
         default: return key
         }
     }

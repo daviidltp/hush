@@ -109,7 +109,7 @@ IGNORE_LINE = re.compile(r"appending(?:Path(?:Component)?)?\(|User-Agent|public 
                          r"^\s*case\s+\w+\s*=\s*\"|keyboardShortcut\(|info\[|userInfo:|"
                          r"column\(\[|\"yes\", \"sí\"")  # nombres de columnas de los CSV que se importan
 # Nombres propios y claves que no se traducen.
-IGNORE_TEXT = {"Hush", "Chromium", "Vivaldi", "Comet", "Mozilla", "Waterfox", "Mastercard", "Email", "Authentication", "no-totp"}
+IGNORE_TEXT = {"Hush", "Chromium", "Vivaldi", "Comet", "Mozilla", "Waterfox", "Mastercard", "Visa", "Discover", "Maestro", "Email", "Authentication", "no-totp"}
 
 
 def interpolations_as(body, replacement):

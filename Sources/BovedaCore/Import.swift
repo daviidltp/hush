@@ -138,14 +138,35 @@ public enum Importer {
                 if item.title.isEmpty { item.title = string(card["brand"]) }
             case 2:
                 item.kind = .note
-            default:
-                // Identidades y otros tipos: como nota segura con sus datos en campos.
-                item.kind = .note
+            case 4:
+                // Identidad: sus datos van a los campos de identidad de Hush; lo que no tiene sitio, como campo más.
+                item.kind = .identity
                 let identity = raw["identity"] as? [String: Any] ?? [:]
-                for (key, value) in identity.sorted(by: { $0.key < $1.key }) {
-                    let text = string(value)
-                    if !text.isEmpty { item.fields.append(.init(name: key, value: text, secret: false)) }
+                let join = { (keys: [String], separator: String) in keys.map { string(identity[$0]) }.filter { !$0.isEmpty }.joined(separator: separator) }
+                let mapped: [(String, String)] = [
+                    (IdentityField.firstName, join(["firstName", "middleName"], " ")),
+                    (IdentityField.lastName, string(identity["lastName"])),
+                    (IdentityField.email, string(identity["email"])),
+                    (IdentityField.phone, string(identity["phone"])),
+                    (IdentityField.document, string(identity["ssn"])),
+                    (IdentityField.street, string(identity["address1"])),
+                    (IdentityField.streetExtra, join(["address2", "address3"], ", ")),
+                    (IdentityField.postalCode, string(identity["postalCode"])),
+                    (IdentityField.city, string(identity["city"])),
+                    (IdentityField.province, string(identity["state"])),
+                    (IdentityField.country, string(identity["country"])),
+                    (IdentityField.company, string(identity["company"])),
+                ]
+                for (name, value) in mapped where !value.isEmpty {
+                    item.fields.append(.init(name: name, value: value, secret: IdentityField.secret.contains(name)))
                 }
+                let extras = [("passportNumber", L("Pasaporte"), true), ("licenseNumber", L("Carné de conducir"), true), ("username", L("Usuario"), false)]
+                for (key, name, secret) in extras where !string(identity[key]).isEmpty {
+                    item.fields.append(.init(name: name, value: string(identity[key]), secret: secret))
+                }
+            default:
+                // Otros tipos: como nota segura con sus datos en campos.
+                item.kind = .note
             }
             for field in raw["fields"] as? [[String: Any]] ?? [] {
                 let name = string(field["name"]), value = string(field["value"])

@@ -156,6 +156,18 @@ async function handle(message, sender) {
       }
       case "fill":
         return call("fill", { uuid: message.uuid, vault: message.vault, url, explicit: false });
+      // Tarjetas e identidades para los formularios de pago y de datos personales.
+      case "card-frame":
+        if (sender.frameId !== 0 && formAllowed("card", sender, url)) rememberCardFrame(sender, url);
+        return { ok: true };
+      case "forms-list": {
+        if (!formAllowed(message.kind, sender, url)) return { error: "bad-request" };
+        if (message.kind === "card" && sender.frameId !== 0) rememberCardFrame(sender, url);
+        return call(message.kind === "card" ? "cards" : "identities");
+      }
+      case "forms-fill":
+        if (!formAllowed(message.kind, sender, url)) return { error: "bad-request" };
+        return fillForm(message, sender, url);
       case "unlock":
         return call("unlock");
       // ⇧⌘L pulsado en la página: el navegador no siempre asigna el atajo (si otra extensión lo usa o si
@@ -503,7 +515,67 @@ async function handleSave(message, sender, url) {
 }
 
 api.tabs.onRemoved.addListener((tabId) => {
+  cardFrames.delete(tabId);
   forgetOffer(tabId);
   tabUsers.delete(tabId);
   captureGeneration.delete(tabId);
+});
+
+// ---------- Tarjetas e identidades ----------
+// La dirección de cada marco la da el navegador (sender.url), no la página.
+// - Identidades: solo la página principal.
+// - Tarjetas: nunca sin cifrar; en la página principal o en el marco de una pasarela de pago reconocible
+//   (Stripe, Adyen, Redsys…) dentro de una página también cifrada. El número y el CVV solo salen al elegir la tarjeta.
+
+const PAYMENT_HOSTS = ["stripe.com", "stripecdn.com", "adyen.com", "adyenpayments.com", "braintreegateway.com", "braintree-api.com",
+  "checkout.com", "redsys.es", "paypal.com", "squareup.com", "squarecdn.com", "mollie.com", "recurly.com", "worldpay.com", "klarna.com"];
+const cardFrames = new Map(); // pestaña → Map(marco → origen) de las pasarelas con campos de tarjeta
+
+function parsed(url) {
+  try { return new URL(url); } catch { return null; }
+}
+
+function isPaymentFrame(url) {
+  const page = parsed(url);
+  if (page?.protocol !== "https:") return false;
+  const host = page.hostname.toLowerCase();
+  return PAYMENT_HOSTS.some((h) => host === h || host.endsWith("." + h));
+}
+
+function formAllowed(kind, sender, url) {
+  if (!sender.tab) return false;
+  if (kind === "identity") return sender.frameId === 0;
+  if (kind !== "card") return false;
+  const top = parsed(sender.tab.url);
+  if (top?.protocol !== "https:") return false;
+  return sender.frameId === 0 ? parsed(url)?.protocol === "https:" : isPaymentFrame(url);
+}
+
+function rememberCardFrame(sender, url) {
+  const frames = cardFrames.get(sender.tab.id) ?? new Map();
+  frames.set(sender.frameId, parsed(url).origin);
+  cardFrames.set(sender.tab.id, frames);
+}
+
+async function fillForm(message, sender, url) {
+  const kind = message.kind;
+  const tab = sender.tab;
+  // Para la tarjeta, Hush comprueba la dirección de la página principal (https); para la identidad es la misma.
+  const reply = await call(kind === "card" ? "fill-card" : "fill-identity", { uuid: message.uuid, vault: message.vault, url: tab.url });
+  if (!reply.values || kind !== "card") return reply;
+  // La tarjeta también va a los otros marcos de pago de la pestaña y a la página (el titular suele estar en ella),
+  // cada uno atado a su origen: si un marco ha navegado entretanto, no la acepta.
+  const targets = new Map(cardFrames.get(tab.id) ?? []);
+  const top = parsed(tab.url);
+  if (top) targets.set(0, top.origin);
+  targets.delete(sender.frameId);
+  for (const [frameId, origin] of targets) {
+    api.tabs.sendMessage(tab.id, { type: "hush-fill-form", kind: "card", origin, values: reply.values }, { frameId }).catch(() => {});
+  }
+  return reply;
+}
+
+// Al cargar otra página en la pestaña, sus marcos de pago ya no valen.
+api.tabs.onUpdated.addListener((tabId, change) => {
+  if (change.status === "loading") cardFrames.delete(tabId);
 });

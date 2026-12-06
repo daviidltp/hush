@@ -24,8 +24,9 @@ base = {
     "action": {"default_title": "Hush", "default_popup": "popup.html",
                "default_icon": {s: f"icons/icon-{s}.png" for s in ("16", "32")}},
     "content_scripts": [
+        # forms.js: qué pide cada campo de un formulario de pago o de datos personales (lo usa content.js).
         # save.js: ofrece guardar en Hush lo que escribes al entrar o registrarte.
-        {"matches": ["<all_urls>"], "js": ["content.js", "save.js"], "all_frames": True, "run_at": "document_idle"},
+        {"matches": ["<all_urls>"], "js": ["forms.js", "content.js", "save.js"], "all_frames": True, "run_at": "document_idle"},
         # Las claves de acceso (page.js y relay.js) no van aquí: background.js solo las inyecta si se activan en Hush.
         # Apagadas, navigator.credentials queda intacto y las passkeys son las del Mac o del navegador.
     ],

@@ -106,7 +106,7 @@ struct MainView: View {
                 model.newEntry()
             }
             .accessibilityLabel("Nueva entrada")
-            .help("Nueva entrada (⌘N) · mantén pulsado para tarjeta o nota")
+            .help("Nueva entrada (⌘N) · mantén pulsado para tarjeta, identidad o nota")
         }
     }
 
@@ -843,6 +843,8 @@ private struct EntryRow: View {
         case .card:
             let digits = entry.string(CardField.number).filter(\.isNumber)
             return digits.count >= 4 ? "•••• " + digits.suffix(4) : L("Tarjeta")
+        case .identity:
+            return entry.identitySubtitle(resolve: model.resolved)
         case .note:
             return entry.notes.split(separator: "\n").first.map(String.init) ?? L("Nota")
         case .login:
@@ -902,6 +904,12 @@ struct EntryMenu: View {
         if entry.kind == .card {
             Button(L("Copiar número")) { model.copy(model.value(CardField.number, of: entry), label: L("Número"), entry: entry.uuid) }
             Button("Copiar CVV") { model.copy(model.value(CardField.cvv, of: entry), label: "CVV", entry: entry.uuid) }
+        } else if entry.kind == .identity {
+            Button(L("Copiar nombre")) { model.copy(FormFill.fullName(entry, resolve: model.resolved), label: L("Nombre"), entry: entry.uuid) }
+            let email = model.value(IdentityField.email, of: entry)
+            if !email.isEmpty { Button("Copiar email") { model.copy(email, label: "Email", entry: entry.uuid) } }
+            let address = entry.postalAddress(resolve: model.resolved)
+            if !address.isEmpty { Button(L("Copiar dirección")) { model.copy(address, label: L("Dirección"), entry: entry.uuid) } }
         } else if entry.kind == .login {
             Button("Copiar usuario") { model.copy(model.value(FieldKey.userName, of: entry), label: "Usuario", entry: entry.uuid) }
             Button(L("Copiar contraseña")) { model.copy(model.value(FieldKey.password, of: entry), label: L("Contraseña"), entry: entry.uuid) }

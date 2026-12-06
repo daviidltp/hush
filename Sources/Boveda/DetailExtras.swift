@@ -33,21 +33,13 @@ struct CardArt: View {
     let expiry: String
     let title: String
 
-    private var brand: String {
-        let digits = number.filter(\.isNumber)
-        if digits.hasPrefix("4") { return "VISA" }
-        if let two = Int(digits.prefix(2)), (51...55).contains(two) || (22...27).contains(two) { return "Mastercard" }
-        if digits.hasPrefix("34") || digits.hasPrefix("37") { return "AMEX" }
-        return ""
-    }
-
     var body: some View {
         let digits = number.filter(\.isNumber)
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(title.isEmpty ? L("Tarjeta") : title).font(.ui(13, .semibold))
                 Spacer()
-                Text(brand).font(.system(size: 13, weight: .heavy, design: .rounded)).italic()
+                if let brand = CardBrand.detect(number) { CardBrandMark(brand: brand, height: 16, onDark: true) }
             }
             Spacer()
             Text("••••  ••••  ••••  " + (digits.count >= 4 ? String(digits.suffix(4)) : "••••"))
@@ -71,6 +63,139 @@ struct CardArt: View {
         )
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.1)))
         .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+    }
+}
+
+// MARK: - Marca e iconos de tarjeta e identidad
+
+/// Logotipo sencillo de la red: dos círculos para Mastercard, la palabra para el resto.
+struct CardBrandMark: View {
+    let brand: CardBrand
+    var height: CGFloat = 14
+    /// Sobre la tarjeta oscura el texto va en blanco; en un recuadro claro, con el color de la red.
+    var onDark = false
+
+    var body: some View {
+        switch brand {
+        case .mastercard, .maestro:
+            HStack(spacing: -height * 0.42) {
+                Circle().fill(Color(red: 0.92, green: 0.0, blue: 0.11))
+                Circle().fill(Color(red: 0.97, green: 0.62, blue: 0.11)).opacity(0.92)
+            }
+            .frame(height: height)
+            .accessibilityLabel(brand.name)
+        case .visa:
+            Text(verbatim: "VISA")
+                .font(.system(size: height * 0.86, weight: .heavy, design: .default)).italic()
+                .foregroundStyle(onDark ? .white : Color(red: 0.08, green: 0.2, blue: 0.6))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        case .amex:
+            Text(verbatim: "AMEX")
+                .font(.system(size: height * 0.66, weight: .heavy))
+                .foregroundStyle(onDark ? .white : Color(red: 0.0, green: 0.44, blue: 0.81))
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        default:
+            Text(brand.name.uppercased())
+                .font(.system(size: height * 0.6, weight: .bold))
+                .foregroundStyle(onDark ? .white : Theme.text)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+        }
+    }
+}
+
+/// Icono de una tarjeta en las listas: una tarjeta en miniatura con la marca de la red.
+struct CardTile: View {
+    let brand: CardBrand?
+    var size: CGFloat = 28
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
+            .fill(Color.white)
+            .overlay(RoundedRectangle(cornerRadius: size * 0.3, style: .continuous).strokeBorder(Theme.border))
+            .overlay {
+                if let brand {
+                    CardBrandMark(brand: brand, height: size * 0.36)
+                        .padding(.horizontal, size * 0.12)
+                } else {
+                    Image(systemName: "creditcard.fill")
+                        .font(.system(size: size * 0.42, weight: .medium))
+                        .foregroundStyle(Color(white: 0.25))
+                }
+            }
+            .frame(width: size, height: size)
+    }
+}
+
+/// Icono de una identidad: las iniciales de la persona en un círculo.
+struct IdentityAvatar: View {
+    let name: String
+    var size: CGFloat = 28
+
+    private var initials: String {
+        let words = name.split(separator: " ").filter { $0.first?.isLetter == true }
+        let letters = words.prefix(2).compactMap(\.first)
+        return letters.isEmpty ? "•" : String(letters).uppercased()
+    }
+
+    var body: some View {
+        Text(initials)
+            .font(.ui(size * (initials.count > 1 ? 0.36 : 0.44), .semibold))
+            .foregroundStyle(Theme.text)
+            .frame(width: size, height: size)
+            .background(Circle().fill(Theme.fill))
+            .overlay(Circle().strokeBorder(Theme.border))
+    }
+}
+
+// MARK: - Identidad
+
+/// Identidad: quién es, cómo contactar y la dirección, cada dato con su botón de copiar.
+struct IdentityDetail: View {
+    @Environment(AppModel.self) private var model
+    let entry: KDBX.Entry
+
+    private func field(_ key: String) -> String { model.resolved(entry.string(key)).trimmingCharacters(in: .whitespaces) }
+
+    var body: some View {
+        let name = FormFill.fullName(entry, resolve: model.resolved)
+        let address = entry.postalAddress(resolve: model.resolved)
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(spacing: 0) {
+                FieldRow(label: L("Nombre completo"), value: name, copyLabel: L("Nombre"))
+                if !field(IdentityField.document).isEmpty {
+                    PasswordRow(password: field(IdentityField.document), label: L("DNI/NIE"), showStrength: false)
+                }
+                if !field(IdentityField.birthDate).isEmpty {
+                    FieldRow(label: L("Fecha de nacimiento"), value: field(IdentityField.birthDate), copyLabel: L("Fecha de nacimiento"))
+                }
+                if !field(IdentityField.company).isEmpty {
+                    FieldRow(label: L("Empresa"), value: field(IdentityField.company), copyLabel: L("Empresa"))
+                }
+            }
+            .card()
+
+            if !field(IdentityField.email).isEmpty || !field(IdentityField.phone).isEmpty {
+                SectionLabel(L("Contacto"))
+                VStack(spacing: 0) {
+                    if !field(IdentityField.email).isEmpty {
+                        FieldRow(label: L("Email"), value: field(IdentityField.email), copyLabel: L("Email"))
+                    }
+                    if !field(IdentityField.phone).isEmpty {
+                        FieldRow(label: L("Teléfono"), value: field(IdentityField.phone), copyLabel: L("Teléfono"))
+                    }
+                }
+                .card()
+            }
+
+            if !address.isEmpty {
+                SectionLabel(L("Dirección"))
+                FieldRow(label: L("Dirección postal"), value: address, copyLabel: L("Dirección"))
+                    .card()
+            }
+        }
     }
 }
 
@@ -245,6 +370,8 @@ struct PopOutEntryView: View {
                 switch entry.kind {
                 case .card:
                     CardDetail(entry: entry)
+                case .identity:
+                    ScrollView { IdentityDetail(entry: entry) }.frame(maxHeight: 460)
                 case .note:
                     ScrollView { MarkdownNotes(text: entry.notes) }.padding(14).card()
                 case .login:

@@ -1,4 +1,5 @@
 import AppKit
+import BovedaCore
 import ImageIO
 import CryptoKit
 import KDBXKit
@@ -228,7 +229,11 @@ struct EntryIcon: View {
     var titleOverride: String?
 
     var body: some View {
-        if let image = customIcon ?? FaviconStore.shared.image(for: entry.url) {
+        if customIcon == nil, entry.kind == .card {
+            CardTile(brand: FormFill.cardSummary(entry, resolve: model.resolved).brand, size: size)
+        } else if customIcon == nil, entry.kind == .identity {
+            IdentityAvatar(name: FormFill.fullName(entry, resolve: model.resolved).isEmpty ? (titleOverride ?? entry.title) : FormFill.fullName(entry, resolve: model.resolved), size: size)
+        } else if let image = customIcon ?? FaviconStore.shared.image(for: entry.url) {
             Image(nsImage: image)
                 .resizable()
                 .interpolation(.high)

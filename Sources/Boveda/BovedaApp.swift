@@ -171,6 +171,8 @@ struct AppCommands: Commands {
                 .disabled(!unlocked)
             Button("Nueva tarjeta") { model.newEntry(.card) }
                 .disabled(!unlocked)
+            Button("Nueva identidad") { model.newEntry(.identity) }
+                .disabled(!unlocked)
             Button("Nueva nota segura") { model.newEntry(.note) }
                 .disabled(!unlocked)
             Button("Nuevo grupo") { model.requestNewGroup() }

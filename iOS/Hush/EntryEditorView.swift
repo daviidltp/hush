@@ -27,7 +27,7 @@ struct EntryEditorView: View {
                 Section {
                     Picker("Tipo", selection: $draft.kind) {
                         ForEach(EntryKind.allCases, id: \.self) { kind in
-                            Text(kind.label).tag(kind)
+                            Text(kind.shortLabel).tag(kind)
                         }
                     }
                     .pickerStyle(.segmented)
@@ -61,13 +61,42 @@ struct EntryEditorView: View {
                 if draft.kind == .card {
                     Section(header: ListHeader("Tarjeta")) {
                         ForEach(CardField.all, id: \.self) { key in
-                            TextField(key, text: Binding(get: { draft.card[key] ?? "" }, set: { draft.card[key] = $0 }))
+                            detailField(key)
                                 .keyboardType(key == CardField.holder ? .default : .numberPad)
                                 .font(CardField.secret.contains(key) ? .mono(.body) : .body)
                         }
                     }
                     .listRowBackground(Theme.backgroundSubtle)
-                .listRowSeparator(.hidden)
+                    .listRowSeparator(.hidden)
+                }
+
+                if draft.kind == .identity {
+                    Section(header: ListHeader("Persona")) {
+                        detailField(IdentityField.firstName).textContentType(.givenName)
+                        detailField(IdentityField.lastName).textContentType(.familyName)
+                        detailField(IdentityField.document).textInputAutocapitalization(.characters).font(.mono(.body))
+                        detailField(IdentityField.birthDate, placeholder: "DD/MM/AAAA").keyboardType(.numbersAndPunctuation)
+                        detailField(IdentityField.company).textContentType(.organizationName)
+                    }
+                    .listRowBackground(Theme.backgroundSubtle)
+                    .listRowSeparator(.hidden)
+                    Section(header: ListHeader("Contacto")) {
+                        detailField(IdentityField.email).textContentType(.emailAddress).keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        detailField(IdentityField.phone).textContentType(.telephoneNumber).keyboardType(.phonePad)
+                    }
+                    .listRowBackground(Theme.backgroundSubtle)
+                    .listRowSeparator(.hidden)
+                    Section(header: ListHeader("Dirección")) {
+                        detailField(IdentityField.street).textContentType(.streetAddressLine1)
+                        detailField(IdentityField.streetExtra).textContentType(.streetAddressLine2)
+                        detailField(IdentityField.postalCode).textContentType(.postalCode).keyboardType(.numbersAndPunctuation)
+                        detailField(IdentityField.city).textContentType(.addressCity)
+                        detailField(IdentityField.province).textContentType(.addressState)
+                        detailField(IdentityField.country).textContentType(.countryName)
+                    }
+                    .listRowBackground(Theme.backgroundSubtle)
+                    .listRowSeparator(.hidden)
                 }
 
                 if draft.kind == .login {
@@ -167,6 +196,11 @@ struct EntryEditorView: View {
             .onAppear { if draft.isNew { focus = .title } }
         }
         .interactiveDismissDisabled(changed && !draft.isNew)
+    }
+
+    /// Campo de tarjeta o identidad: la etiqueta del dato hace de texto de ayuda.
+    private func detailField(_ key: String, placeholder: String? = nil) -> some View {
+        TextField(placeholder ?? KDBX.Entry.label(for: key), text: Binding(get: { draft.details[key] ?? "" }, set: { draft.details[key] = $0 }))
     }
 
     private var passwordField: some View {

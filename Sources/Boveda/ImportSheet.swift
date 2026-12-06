@@ -91,6 +91,7 @@ struct ImportSheet: View {
         let items = pending.items(skippingDuplicates: skipDuplicates)
         let logins = items.filter { $0.kind == .login }.count
         let cards = items.filter { $0.kind == .card }.count
+        let identities = items.filter { $0.kind == .identity }.count
         let notes = items.filter { $0.kind == .note }.count
         let withTOTP = items.filter { !$0.otp.isEmpty }.count
         let duplicates = pending.duplicates.count
@@ -100,6 +101,7 @@ struct ImportSheet: View {
             VStack(spacing: 0) {
                 row(L("Inicios de sesión"), logins)
                 if cards > 0 { Divider().overlay(Theme.border); row(L("Tarjetas"), cards) }
+                if identities > 0 { Divider().overlay(Theme.border); row(L("Identidades"), identities) }
                 if notes > 0 { Divider().overlay(Theme.border); row(L("Notas seguras"), notes) }
                 if withTOTP > 0 { Divider().overlay(Theme.border); row(L("Con código 2FA"), withTOTP) }
             }
