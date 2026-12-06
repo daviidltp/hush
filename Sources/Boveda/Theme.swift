@@ -39,9 +39,9 @@ enum Theme {
     static let iconBlue = dynamic(light: 0x2B8FD0, dark: 0x5AB0EA)
     static let iconOrange = dynamic(light: 0xF2762E, dark: 0xF5924F)
     static let iconPink = dynamic(light: 0xEE4266, dark: 0xF26D89)
-    static let iconGreen = dynamic(light: 0x23A55A, dark: 0x4CC27E)
-    static let iconAmber = dynamic(light: 0xF0A30A, dark: 0xF1B35B)
-    static let iconRed = dynamic(light: 0xE5383B, dark: 0xE5484D)
+    static let iconGreen = dynamic(light: 0x1E9450, dark: 0x4CC27E)
+    static let iconAmber = dynamic(light: 0xBF7400, dark: 0xF1B35B)
+    static let iconRed = dynamic(light: 0xD92D30, dark: 0xD92D30)
 
     static let radius: CGFloat = 10
     static let radiusLarge: CGFloat = 16
