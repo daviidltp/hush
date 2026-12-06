@@ -222,8 +222,8 @@ private struct SidebarView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                // Alineado con los números de las filas, que tienen su propio margen.
-                .padding(.trailing, 12)
+                // Centrado sobre la columna de números de las filas.
+                .padding(.trailing, 8)
                 .help("Nuevo grupo (⌥⌘N)")
                 .accessibilityLabel("Nuevo grupo")
             }
