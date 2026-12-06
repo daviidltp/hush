@@ -12,6 +12,11 @@ struct DatabaseSwitcher: View {
     var body: some View {
         Button { open.toggle() } label: {
             HStack(spacing: 10) {
+                Text(String((model.vault?.name ?? "H").prefix(1)).uppercased())
+                    .font(.ui(13, .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.dynamic(light: 0x1C1C1E, dark: 0x48484A)))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(model.vault?.name ?? "")
                         .font(.ui(13, .semibold))
@@ -27,8 +32,8 @@ struct DatabaseSwitcher: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(Theme.textTertiary)
             }
-            .padding(.horizontal, 8)
-            .frame(height: 40)
+            .padding(.horizontal, 6)
+            .frame(height: 44)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(hovering || open ? Theme.hover : .clear))
             .contentShape(Rectangle())
         }
@@ -36,7 +41,7 @@ struct DatabaseSwitcher: View {
         .onHover { hovering = $0 }
         .help("Cambiar de base de datos")
         .accessibilityLabel(L("Base de datos actual: \(model.vault?.name ?? ""). Pulsa para cambiar"))
-        .popover(isPresented: $open, arrowEdge: .top) {
+        .popover(isPresented: $open, arrowEdge: .bottom) {
             DatabaseMenu { open = false }
         }
     }

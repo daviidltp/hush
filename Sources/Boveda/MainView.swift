@@ -258,7 +258,7 @@ private struct SidebarView: View {
         }
         .scrollContentBackground(.hidden)
         .background(Theme.sidebar)
-        .safeAreaInset(edge: .bottom, spacing: 0) { SidebarFooter() }
+        .safeAreaInset(edge: .top, spacing: 0) { SidebarHeader() }
     }
 }
 
@@ -526,19 +526,14 @@ private struct GroupNode: View {
     }
 }
 
-/// Pie de la barra lateral: la base abierta (pulsa para cambiar) y bloquear todas.
-private struct SidebarFooter: View {
-    @Environment(AppModel.self) private var model
-
+/// Cabecera de la barra lateral, como la cuenta arriba a la izquierda en NordPass: la base abierta (pulsa para cambiar).
+/// Bloquear está en la barra de herramientas y en el propio menú de la base.
+private struct SidebarHeader: View {
     var body: some View {
-        HStack(spacing: 2) {
-            DatabaseSwitcher()
-            IconButton(symbol: "lock.fill", help: L("Bloquear todas (⇧⌘L)"), size: 30) { model.lockAll() }
-        }
-        .padding(.leading, 8)
-        .padding(.trailing, 10)
-        .padding(.vertical, 6)
-        .hairline(.top)
+        DatabaseSwitcher()
+            .padding(.horizontal, 10)
+            .padding(.top, 2)
+            .padding(.bottom, 4)
     }
 }
 
