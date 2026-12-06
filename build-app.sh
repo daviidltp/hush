@@ -9,6 +9,7 @@ rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/$CONFIG/Boveda "$APP/Contents/MacOS/Boveda"
 cp .build/$CONFIG/HushBridge "$APP/Contents/MacOS/hush-bridge"
+cp .build/$CONFIG/HushAgent "$APP/Contents/MacOS/hush-agent"
 # Sparkle (actualizaciones): el framework va en Contents/Frameworks, con sus enlaces simbólicos intactos.
 mkdir -p "$APP/Contents/Frameworks"
 ditto .build/$CONFIG/Sparkle.framework "$APP/Contents/Frameworks/Sparkle.framework"
@@ -74,6 +75,7 @@ ${UPDATE_KEYS}
 PLIST
 # Hardened runtime: impide que otros procesos inyecten código en la app.
 codesign --force --options runtime $TIMESTAMP --identifier "${BUNDLE_ID}.bridge" --sign "$SIGN_IDENTITY" "$APP/Contents/MacOS/hush-bridge"
+codesign --force --options runtime $TIMESTAMP --identifier "${BUNDLE_ID}.agent" --sign "$SIGN_IDENTITY" "$APP/Contents/MacOS/hush-agent"
 # Ayudante del icono de la barra de menús: en macOS 26 una app SwiftUI no logra mostrarlo; una de AppKit sí.
 MENU="$APP/Contents/Helpers/HushMenu.app"
 mkdir -p "$MENU/Contents/MacOS" "$MENU/Contents/Resources"

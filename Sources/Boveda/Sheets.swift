@@ -280,6 +280,7 @@ struct SettingsView: View {
             Tab("Seguridad", systemImage: "lock.shield") { SecuritySettings() }
             Tab("Auditoría", systemImage: "checkmark.shield") { AuditSettings() }
             Tab("Navegadores", systemImage: "globe") { BrowserSettings() }
+            Tab("Agentes", systemImage: "sparkles") { AgentSettings() }
             Tab("Copias", systemImage: "clock.arrow.circlepath") { BackupSettings() }
         }
         .frame(width: 560, height: 480)

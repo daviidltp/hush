@@ -152,6 +152,12 @@ struct Preferences {
 
     /// Crear y usar claves de acceso (passkeys) de las webs con Hush, a través de la extensión.
     /// Apagado por defecto: las passkeys las da el Mac (o el navegador) y la extensión no se mete.
+    /// Agentes (Claude Code, Codex…) pueden pedir contraseñas por el servidor MCP `hush-agent`. Apagado de serie.
+    static var agentsEnabled: Bool {
+        get { defaults.bool(forKey: "agentsEnabled") }
+        set { defaults.set(newValue, forKey: "agentsEnabled") }
+    }
+
     static var passkeysEnabled: Bool {
         get { defaults.object(forKey: "passkeysEnabled") as? Bool ?? false }
         set { defaults.set(newValue, forKey: "passkeysEnabled") }

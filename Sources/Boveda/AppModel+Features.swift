@@ -146,6 +146,18 @@ extension AppModel {
         }
     }
 
+    func toggleAgentHiding(entry id: UUID) {
+        guard let hidden = vault?.locate(id)?.entry.hiddenFromAgents else { return }
+        mutate { $0.setHiddenFromAgents(entry: id, !hidden) }
+        showToast(hidden ? L("Los agentes ya pueden verla") : L("Privada: los agentes no la verán"))
+    }
+
+    func toggleAgentHiding(group id: UUID) {
+        guard let hidden = root?.group(id)?.hiddenFromAgents else { return }
+        mutate { $0.setHiddenFromAgents(group: id, !hidden) }
+        showToast(hidden ? L("Los agentes ya pueden ver este grupo") : L("Grupo privado: los agentes no verán nada de dentro"))
+    }
+
     func restoreHistory(_ index: Int, of id: UUID) {
         mutate { $0.restoreHistory(index, of: id) }
         showToast(L("Versión restaurada · la de antes queda en el historial"))

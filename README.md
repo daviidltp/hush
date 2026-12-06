@@ -50,6 +50,13 @@ Hush copies the extension to `~/Library/Application Support/Hush/Extension` and 
 
 The extension is not in the Chrome or Firefox stores yet. Until then, any program running as your user could modify its files: keep that in mind.
 
+## AI agents (MCP)
+
+Claude Code, Codex and other agents can look up and read your logins through `hush-agent`, an MCP server inside the app. It is off until you turn it on in **Ajustes → Agentes** (Settings → Agents), which also shows the command to connect each agent.
+
+- Agents see everything except what you mark as private: right-click an entry or group → **Ocultar a los agentes** (Hide from agents). Cards and the trash are never shared.
+- Searching returns no secrets; reading one entry gives its password, current 2FA code (never the seed), notes and custom fields. Every read is logged in Settings, without the password.
+
 ## Security
 
 - Your vault never leaves your Mac unencrypted. Hush has no server.
@@ -58,6 +65,7 @@ The extension is not in the Chrome or Firefox stores yet. Until then, any progra
 - The extension stores no passwords: it asks Hush at fill time. It only offers accounts for the open site (registrable domain according to the [Public Suffix List](https://publicsuffix.org)), never sends an https password to an http page and ignores events synthesized by the page.
 - Hush only accepts the bridge when it was launched by a browser signed by its vendor and is connected directly to it. Each browser is paired with your permission.
 - Passkeys: the origin comes from the browser, not the page; the site can only use passkeys for its own domain (never a public suffix), only over https, only in the top frame, and every creation or sign-in asks for confirmation in Hush. The private key is stored as a protected field in the vault.
+- Agents: Hush only accepts its own `hush-agent`, run by your user. Each agent program (identified by its code signature, or its path if unsigned) needs your approval once with Touch ID or your Mac password, so an agent that drives apps cannot approve itself. Agents never unlock Hush on their own or keep it from auto-locking, and `{REF:…}` references never reveal private entries.
 - What Hush does **not** protect against: a Mac already infected with malware running as your user.
 
 Found a security issue? See [SECURITY.md](SECURITY.md). Want to contribute? See [CONTRIBUTING.md](CONTRIBUTING.md).

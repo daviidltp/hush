@@ -10,6 +10,7 @@ let package = Package(
         .executable(name: "Boveda", targets: ["Boveda"]),
         .executable(name: "HushBridge", targets: ["HushBridge"]),
         .executable(name: "HushMenu", targets: ["HushMenu"]),
+        .executable(name: "HushAgent", targets: ["HushAgent"]),
     ],
     dependencies: [
         // Copia local de KDBXKit (commit e9b8839) con un parche en las fechas; ver Vendor/KDBXKit/PARCHE-BOVEDA.md.
@@ -31,6 +32,11 @@ let package = Package(
         // Puente de mensajería nativa para la extensión del navegador (va dentro de la app como «hush-bridge»).
         .executableTarget(
             name: "HushBridge",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        // Servidor MCP para los agentes (Claude Code, Codex…); va dentro de la app como «hush-agent».
+        .executableTarget(
+            name: "HushAgent",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         // Ayudante que pone el icono en la barra de menús (va dentro de la app como Helpers/HushMenu.app).
