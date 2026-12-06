@@ -565,6 +565,8 @@ private struct AuditLabel: View {
                         Text("\(count)").font(.ui(11, .semibold)).monospacedDigit().foregroundStyle(.white)
                             .padding(.horizontal, 6).frame(minWidth: 18, minHeight: 18)
                             .background(Capsule().fill(Theme.iconRed))
+                            // La píldora sobresale a la derecha para que la cifra quede en la columna de los demás números.
+                            .padding(.trailing, -6)
                     } else {
                         Text("\(count)").font(.ui(12)).monospacedDigit().foregroundStyle(Theme.textTertiary)
                     }
