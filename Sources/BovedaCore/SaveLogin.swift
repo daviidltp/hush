@@ -17,9 +17,10 @@ public enum SaveLogin {
     /// Entradas de inicio de sesión de esa web (sin mirar la papelera) que corresponden a lo que has escrito.
     /// En un formulario de cambio de contraseña manda la contraseña actual (las webs no suelen pedir el usuario);
     /// si no encaja ninguna, o no es un cambio, las de ese usuario. La más reciente primero.
-    public static func candidates(page: String, user: String, previous: String = "", in vault: Vault) -> [KDBX.Entry] {
+    /// `related`: también las de webs asociadas (live.com para una cuenta de microsoft.com).
+    public static func candidates(page: String, user: String, previous: String = "", related: Bool = false, in vault: Vault) -> [KDBX.Entry] {
         let site = vault.root.allEntries(excluding: vault.excludedFromBrowsing).filter { entry in
-            entry.kind == .login && BrowserMatch.matches(page: page, entry: entry, resolve: { vault.resolve($0) })
+            entry.kind == .login && BrowserMatch.matches(page: page, entry: entry, related: related, resolve: { vault.resolve($0) })
         }
         let password = { (entry: KDBX.Entry) in vault.resolve(entry.string(FieldKey.password)) }
         var found = previous.isEmpty ? [] : site.filter { password($0) == previous }
@@ -27,8 +28,8 @@ public enum SaveLogin {
         return found.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
     }
 
-    public static func decide(page: String, user: String, password: String, previous: String = "", in vault: Vault) -> Decision {
-        let found = candidates(page: page, user: user, previous: previous, in: vault)
+    public static func decide(page: String, user: String, password: String, previous: String = "", related: Bool = false, in vault: Vault) -> Decision {
+        let found = candidates(page: page, user: user, previous: previous, related: related, in: vault)
         if found.contains(where: { vault.resolve($0.string(FieldKey.password)) == password }) { return .known }
         return found.isEmpty ? .new : .update(found.map(\.uuid))
     }

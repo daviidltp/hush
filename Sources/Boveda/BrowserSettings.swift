@@ -7,6 +7,7 @@ struct BrowserSettings: View {
     @State private var paired = BrowserBridge.paired
     @State private var passkeys = Preferences.passkeysEnabled
     @State private var offerToSave = Preferences.offerToSaveLogins
+    @State private var relatedSites = Preferences.relatedSites
     @State private var neverSites = Preferences.neverSaveSites
     @State private var disabledSites = Preferences.disabledSites
     @State private var newDisabledSite = ""
@@ -39,6 +40,14 @@ struct BrowserSettings: View {
                     .onChange(of: passkeys) { Preferences.passkeysEnabled = passkeys }
             } footer: {
                 Text("Apagado (lo normal), las claves de acceso las da tu Mac o el navegador y la extensión no se mete. Encendido, cuando una web te ofrezca crear una clave de acceso o entrar con ella, Hush lo hará con la clave guardada en tu base (te pedirá confirmación cada vez); se guardan en el formato de las apps KeePass, así que también sirven en el móvil. El cambio se nota al recargar la web.")
+                    .font(.ui(11)).foregroundStyle(Theme.textTertiary)
+            }
+
+            Section {
+                Toggle("Sugerir cuentas en webs asociadas", isOn: $relatedSites)
+                    .onChange(of: relatedSites) { Preferences.relatedSites = relatedSites }
+            } footer: {
+                Text("Algunas webs comparten cuenta: la de microsoft.com sirve en live.com, hotmail.com u outlook.com; la de amazon.es, en amazon.com. Encendido, Hush también sugiere y rellena ahí tus cuentas, solo en conexiones cifradas (https). La lista es la que publica Apple para los gestores de contraseñas, más unos pocos grupos grandes.")
                     .font(.ui(11)).foregroundStyle(Theme.textTertiary)
             }
 

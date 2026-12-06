@@ -47,4 +47,30 @@ import Testing
         #expect(BrowserMatch.matches(page: "https://outlook.com/mail", entry: entry))
         #expect(!BrowserMatch.matches(page: "https://gmail.com", entry: entry))
     }
+
+    @Test func relatedSitesShareAccountsOnlyWhenAsked() {
+        // Apagado (lo de siempre): cada web lo suyo.
+        #expect(!BrowserMatch.matches(page: "https://login.live.com/", entryURL: "https://microsoft.com"))
+        // Encendido: las webs que comparten cuenta, en los dos sentidos.
+        #expect(BrowserMatch.matches(page: "https://login.live.com/", entryURL: "https://microsoft.com", related: true))
+        #expect(BrowserMatch.matches(page: "https://outlook.com/", entryURL: "hotmail.com", related: true))
+        #expect(BrowserMatch.matches(page: "https://www.amazon.com/ap/signin", entryURL: "https://amazon.es", related: true))
+        // Lista de Apple (grupo compartido).
+        #expect(BrowserMatch.matches(page: "https://themeforest.net/sign_in", entryURL: "https://envato.com", related: true))
+        // Webs sin relación siguen fuera.
+        #expect(!BrowserMatch.matches(page: "https://evil.com/", entryURL: "https://microsoft.com", related: true))
+        #expect(!BrowserMatch.matches(page: "https://microsoft.com.evil.com/", entryURL: "https://microsoft.com", related: true))
+        // Sin cifrar, nunca por asociación.
+        #expect(!BrowserMatch.matches(page: "http://live.com/", entryURL: "http://microsoft.com", related: true))
+        #expect(BrowserMatch.matches(page: "http://microsoft.com/", entryURL: "http://microsoft.com", related: true))
+    }
+
+    @Test func directedPairsOnlyWorkOneWay() throws {
+        let pair = try #require(RelatedSitesData.directed.first { !$0.from.isEmpty && !$0.to.isEmpty })
+        let from = pair.from[0], to = pair.to[0]
+        #expect(BrowserMatch.matches(page: "https://\(to)/", entryURL: "https://\(from)", related: true))
+        #expect(!BrowserMatch.matches(page: "https://\(from)/", entryURL: "https://\(to)", related: true)
+                || RelatedSitesData.shared.contains { $0.contains(from) && $0.contains(to) }
+                || RelatedSitesData.directed.contains { $0.from.contains(to) && $0.to.contains(from) })
+    }
 }

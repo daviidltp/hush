@@ -249,7 +249,8 @@ final class BrowserBridge {
             return await passkey(type, message, model: model)
         case "list":
             let page = message["url"] as? String ?? ""
-            return ["entries": entries(in: model) { vault, entry in BrowserMatch.matches(page: page, entry: entry, resolve: { vault.resolve($0) }) }]
+            let related = Preferences.relatedSites
+            return ["entries": entries(in: model) { vault, entry in BrowserMatch.matches(page: page, entry: entry, related: related, resolve: { vault.resolve($0) }) }]
         case "all":
             return ["entries": entries(in: model) { _, _ in true }]
         case "search":
@@ -278,7 +279,7 @@ final class BrowserBridge {
             let page = message["url"] as? String ?? ""
             // Desde la página solo se rellena si la web coincide; desde la ventanita de la extensión, lo que elijas.
             let explicit = message["explicit"] as? Bool ?? false
-            guard explicit || BrowserMatch.matches(page: page, entry: entry, resolve: { vault.resolve($0) }) else { return ["error": "wrong-site"] }
+            guard explicit || BrowserMatch.matches(page: page, entry: entry, related: Preferences.relatedSites, resolve: { vault.resolve($0) }) else { return ["error": "wrong-site"] }
             // Ni eligiéndola a mano: una contraseña de https no se escribe en una página sin cifrar.
             if type == "fill", explicit, page.lowercased().hasPrefix("http:"),
                !BrowserMatch.urls(of: entry).contains(where: { vault.resolve($0).lowercased().hasPrefix("http:") }) {

@@ -163,6 +163,12 @@ struct Preferences {
         set { defaults.set(newValue, forKey: "offerToSaveLogins") }
     }
 
+    /// Sugerir y rellenar también en webs asociadas que comparten cuenta (live.com con una cuenta de microsoft.com).
+    static var relatedSites: Bool {
+        get { defaults.object(forKey: "relatedSites") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "relatedSites") }
+    }
+
     /// Webs (dominio registrable) en las que dijiste «No preguntar en esta web».
     static var neverSaveSites: [String] {
         get { defaults.stringArray(forKey: "neverSaveSites") ?? [] }

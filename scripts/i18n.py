@@ -170,7 +170,7 @@ def audit():
             marked[place] = marked.get(place, 0) + 1
     found = 0
     for path in sorted(glob.glob(os.path.join(ROOT, "Sources", "*", "*.swift"))):
-        if path.endswith(("Wordlist.swift", "PublicSuffixData.swift")) or "/HushBridge/" in path:
+        if path.endswith(("Wordlist.swift", "PublicSuffixData.swift", "RelatedSitesData.swift")) or "/HushBridge/" in path:
             continue
         with open(path, encoding="utf-8") as f:
             lines = f.read().split("\n")

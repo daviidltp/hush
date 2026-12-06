@@ -81,11 +81,11 @@ extension BrowserBridge {
             return reply
         }
         // En cualquiera de las bases abiertas: si ya está, no se pregunta.
-        if model.openVaults.contains(where: { SaveLogin.decide(page: page, user: user, password: password, previous: previous, in: $0) == .known }) {
+        if model.openVaults.contains(where: { SaveLogin.decide(page: page, user: user, password: password, previous: previous, related: Preferences.relatedSites, in: $0) == .known }) {
             return ["known": true, "site": reply["site"]!]
         }
         // Solo se actualiza en la base activa (es la que se guarda). Si encajan varias, la extensión deja elegir.
-        if case let .update(ids) = SaveLogin.decide(page: page, user: user, password: password, previous: previous, in: active) {
+        if case let .update(ids) = SaveLogin.decide(page: page, user: user, password: password, previous: previous, related: Preferences.relatedSites, in: active) {
             let choices: [[String: Any]] = ids.compactMap { id in
                 guard let entry = active.locate(id)?.entry else { return nil }
                 return ["uuid": id.uuidString, "vault": active.url.path, "title": entry.title, "user": active.resolve(entry.userName)]
@@ -124,7 +124,7 @@ extension BrowserBridge {
             // Actualizar: la entrada tiene que seguir ahí y ser de esta misma web.
             guard let found = UUID(uuidString: uuidText), message["vault"] as? String == active.url.path,
                   let entry = active.locate(found)?.entry, entry.kind == .login, !active.isInRecycleBin(found),
-                  BrowserMatch.matches(page: page, entry: entry, resolve: { active.resolve($0) }) else { return ["error": "not-found"] }
+                  BrowserMatch.matches(page: page, entry: entry, related: Preferences.relatedSites, resolve: { active.resolve($0) }) else { return ["error": "not-found"] }
             id = found
             model.mutate { $0.updateEntry(id) { $0.set(FieldKey.password, password, protected: true) } }
             guard model.vault?.locate(id)?.entry.string(FieldKey.password) == password else { return ["error": "busy"] }

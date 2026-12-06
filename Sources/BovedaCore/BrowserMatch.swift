@@ -81,15 +81,45 @@ public enum BrowserMatch {
         [entry.url] + entry.customFields.filter { $0.key.hasPrefix("KP2A_URL") }.map(\.value.revealedString)
     }
 
-    public static func matches(page: String, entryURL: String) -> Bool {
+    /// `related`: vale también una web asociada que comparte cuenta (live.com para una entrada de microsoft.com).
+    /// Solo para sugerir, rellenar y actualizar; nunca para claves de acceso ni para la web de una entrada nueva.
+    public static func matches(page: String, entryURL: String, related: Bool = false) -> Bool {
         guard let page = address(of: page), let entry = address(of: entryURL) else { return false }
         // Lo guardado para https (o sin esquema) no se manda por una conexión sin cifrar.
         if page.scheme == "http" && entry.scheme == "https" { return false }
-        return site(of: page.host) == site(of: entry.host)
+        let pageSite = site(of: page.host), entrySite = site(of: entry.host)
+        if pageSite == entrySite { return true }
+        return related && page.scheme == "https" && RelatedSites.shareAccount(entry: entrySite, page: pageSite)
     }
 
-    public static func matches(page: String, entry: KDBX.Entry, resolve: (String) -> String = { $0 }) -> Bool {
-        urls(of: entry).contains { matches(page: page, entryURL: resolve($0)) }
+    public static func matches(page: String, entry: KDBX.Entry, related: Bool = false, resolve: (String) -> String = { $0 }) -> Bool {
+        urls(of: entry).contains { matches(page: page, entryURL: resolve($0), related: related) }
+    }
+}
+
+/// Webs que comparten cuenta (lista de Apple más unos grupos a mano, en RelatedSitesData.swift).
+/// Se compara por dominio registrable y solo en https: así una web de un sufijo público o sin cifrar no entra.
+enum RelatedSites {
+    private static let groups: [String: Set<String>] = {
+        var groups: [String: Set<String>] = [:]
+        for group in RelatedSitesData.shared {
+            for site in group { groups[site, default: []].formUnion(group) }
+        }
+        return groups
+    }()
+
+    private static let directed: [String: Set<String>] = {
+        var map: [String: Set<String>] = [:]
+        for pair in RelatedSitesData.directed {
+            for from in pair.from { map[from, default: []].formUnion(pair.to) }
+        }
+        return map
+    }()
+
+    /// ¿Una cuenta guardada para `entry` sirve en `page`? (dominios registrables)
+    static func shareAccount(entry: String, page: String) -> Bool {
+        guard entry != page else { return true }
+        return groups[entry]?.contains(page) == true || directed[entry]?.contains(page) == true
     }
 }
 
