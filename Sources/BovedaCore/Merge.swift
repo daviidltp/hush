@@ -55,11 +55,13 @@ public extension Vault {
             if let mine = root.group(group.uuid) {
                 if Self.modified(group.times) > Self.modified(mine.times) {
                     root.mutateGroup(group.uuid) { target in
-                        let entries = target.entries, groups = target.groups, times = target.times
+                        let entries = target.entries, groups = target.groups, times = target.times, previous = target.previousParentGroup
                         target = group
                         target.entries = entries
                         target.groups = groups
+                        // El sitio (y de dónde venía) se decide aparte, por quien lo movió más tarde.
                         target.times?.locationChanged = times?.locationChanged
+                        target.previousParentGroup = previous
                     }
                 }
                 if (group.times?.locationChanged ?? .distantPast) > (mine.times?.locationChanged ?? .distantPast) {
