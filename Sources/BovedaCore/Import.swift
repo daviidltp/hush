@@ -164,6 +164,11 @@ public enum Importer {
                 for (key, name, secret) in extras where !string(identity[key]).isEmpty {
                     item.fields.append(.init(name: name, value: string(identity[key]), secret: secret))
                 }
+                let used: Set<String> = ["firstName", "middleName", "lastName", "email", "phone", "ssn", "address1", "address2", "address3",
+                                         "postalCode", "city", "state", "country", "company", "passportNumber", "licenseNumber", "username"]
+                for (key, value) in identity.sorted(by: { $0.key < $1.key }) where !used.contains(key) && !string(value).isEmpty {
+                    item.fields.append(.init(name: key, value: string(value), secret: false))
+                }
             default:
                 // Otros tipos: como nota segura con sus datos en campos.
                 item.kind = .note

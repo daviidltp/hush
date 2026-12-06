@@ -112,7 +112,7 @@ import Testing
         let json = """
         {"encrypted": false, "items": [
            {"type": 4, "name": "Personal",
-            "identity": {"firstName": "Ana", "lastName": "García", "email": "ana@correo.es", "phone": "600000000",
+            "identity": {"title": "Sra.", "firstName": "Ana", "lastName": "García", "email": "ana@correo.es", "phone": "600000000",
                          "ssn": "12345678Z", "address1": "Calle Mayor 5", "postalCode": "28013", "city": "Madrid", "country": "ES"}}
          ]}
         """
@@ -120,6 +120,7 @@ import Testing
         #expect(entry.kind == .identity && entry.title == "Personal")
         #expect(entry.string(IdentityField.firstName) == "Ana" && entry.string(IdentityField.city) == "Madrid")
         #expect(entry.isProtected(IdentityField.document) && entry.string(IdentityField.document) == "12345678Z")
+        #expect(entry.string("title") == "Sra.", "lo que no tiene sitio en la identidad se conserva como campo")
     }
 
     @Test func encryptedExportIsRejected() {

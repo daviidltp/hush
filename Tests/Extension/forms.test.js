@@ -179,3 +179,8 @@ test("titular en nombre y apellidos por separado", () => {
   assert.equal(forms.valueFor("cc-given-name", values, {}), "LUCÍA");
   assert.equal(forms.valueFor("cc-family-name", values, {}), "MARTÍN ORTEGA");
 });
+
+test("«Tipo de tarjeta» es la marca, no el número", () => {
+  assert.deepEqual(forms.classify(field({ label: "Tipo de tarjeta" })), { kind: "card", field: "cc-type" });
+  assert.deepEqual(forms.classify(field({ label: "Número de tarjeta" })), { kind: "card", field: "cc-number" });
+});

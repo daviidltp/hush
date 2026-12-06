@@ -44,6 +44,7 @@
     ["cc-exp-month", /\b(exp|expiry|expiration|cad|caducidad|venc|vencimiento|valid)\w* ?(month|mes|mm(?! ?\/? ?(aa|yy)))\b|\b(month|mes) (de )?(exp|cad|venc)/],
     ["cc-exp-year", /\b(exp|expiry|expiration|cad|caducidad|venc|vencimiento|valid)\w* ?(year|ano|yy|yyyy|aa|aaaa)\b|\b(year|ano) (de )?(exp|cad|venc)/],
     ["cc-exp", /expir|expiry|\bexp ?date\b|caducidad|vencimiento|fecha de caducidad|valid (thru|until)|\bmm ?\/ ?(aa|yy)|\bmm ?(aa|yy)\b/],
+    ["cc-type", /card ?(type|brand)|tipo de (la )?tarjeta|marca de (la )?tarjeta/],
     ["cc-number", /card ?number|card ?no\b|card ?num|\bcc ?(num|number|no)\b|credit ?card\b(?! (holder|name|exp))|numero de (la )?tarjeta|numero tarjeta|n de tarjeta|\btarjeta\b(?! (de )?(regalo|fidelidad|holder))|\bpan\b|debit card/],
   ];
 
