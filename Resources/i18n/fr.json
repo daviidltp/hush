@@ -591,7 +591,6 @@
   "Vista rápida": "Bibliothèque",
   "Volver a ofrecer guardar en %@": "Proposer à nouveau d'enregistrer sur %@",
   "Web": "Site web",
-  "Webs en las que pulsaste «No preguntar en esta web». Si quitas una, Hush volverá a ofrecer guardar ahí.": "Sites où vous avez choisi « Ne pas demander sur ce site ». Si vous en retirez un, Hush proposera à nouveau d'enregistrer.",
   "Ya están todos los logos": "Tous les logos sont déjà là",
   "abrir web": "ouvrir le site",
   "ahora": "à l’instant",
@@ -634,5 +633,6 @@
   "⌫ o ⌘⌫": "⌫ ou ⌘⌫",
   "Hush desactivado en estas webs": "Hush désactivé sur ces sites",
   "Volver a usar Hush en %@": "Réutiliser Hush sur %@",
-  "En estas webs la extensión no hace nada en la página: ni sugiere cuentas, ni rellena, ni ofrece guardar. Útil si ahí usas otro gestor de contraseñas. También puedes desactivarla desde la extensión, en la web abierta. El cambio se nota al recargar la web.": "Sur ces sites, l’extension ne fait rien dans la page : ni suggestions, ni remplissage, ni proposition d’enregistrer. Pratique si vous y utilisez un autre gestionnaire de mots de passe. Vous pouvez aussi la désactiver depuis l’extension, sur le site ouvert. Le changement s’applique en rechargeant la page."
+  "En estas webs la extensión no hace nada en la página: ni sugiere cuentas, ni rellena, ni ofrece guardar. Útil si ahí usas otro gestor de contraseñas. También puedes desactivarla desde la extensión, en la web abierta. El cambio se nota al recargar la web.": "Sur ces sites, l’extension ne fait rien dans la page : ni suggestions, ni remplissage, ni proposition d’enregistrer. Pratique si vous y utilisez un autre gestionnaire de mots de passe. Vous pouvez aussi la désactiver depuis l’extension, sur le site ouvert. Le changement s’applique en rechargeant la page.",
+  "Aquí Hush no ofrece guardar ni actualizar contraseñas, pero sigue sugiriendo y rellenando tus cuentas. Se añaden con «Nunca en esta web» en el aviso de guardar o escribiéndolas aquí. Si quitas una, Hush volverá a preguntar ahí.": "Sur ces sites, Hush ne propose pas d’enregistrer ni de mettre à jour les mots de passe, mais continue de suggérer et de remplir tes comptes. Ajoute-les avec « Jamais sur ce site » dans la proposition d’enregistrement ou saisis-les ici. Si tu en retires un, Hush redemandera."
 }

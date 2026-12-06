@@ -66,6 +66,9 @@ extension BrowserBridge {
         let page = message["url"] as? String ?? ""
         let user = message["user"] as? String ?? ""
         let password = message["password"] as? String ?? ""
+        // Contraseña actual en un formulario de cambio de contraseña: sirve para encontrar la entrada si la web
+        // no pide el usuario. Solo se compara; no se guarda.
+        let previous = String((message["previous"] as? String ?? "").prefix(4096))
         guard !password.isEmpty, let host = BrowserMatch.host(of: page) else { return ["error": "bad-request"] }
         guard Self.offersToSave(on: page) else { return ["disabled": true] }
         var reply: [String: Any] = [
@@ -78,13 +81,19 @@ extension BrowserBridge {
             return reply
         }
         // En cualquiera de las bases abiertas: si ya está, no se pregunta.
-        if model.openVaults.contains(where: { SaveLogin.decide(page: page, user: user, password: password, in: $0) == .known }) {
+        if model.openVaults.contains(where: { SaveLogin.decide(page: page, user: user, password: password, previous: previous, in: $0) == .known }) {
             return ["known": true, "site": reply["site"]!]
         }
-        // Solo se actualiza en la base activa (es la que se guarda).
-        if case let .update(id) = SaveLogin.decide(page: page, user: user, password: password, in: active),
-           let entry = active.locate(id)?.entry {
-            reply["update"] = ["uuid": id.uuidString, "vault": active.url.path, "title": entry.title]
+        // Solo se actualiza en la base activa (es la que se guarda). Si encajan varias, la extensión deja elegir.
+        if case let .update(ids) = SaveLogin.decide(page: page, user: user, password: password, previous: previous, in: active) {
+            let choices: [[String: Any]] = ids.compactMap { id in
+                guard let entry = active.locate(id)?.entry else { return nil }
+                return ["uuid": id.uuidString, "vault": active.url.path, "title": entry.title, "user": active.resolve(entry.userName)]
+            }
+            if let first = choices.first {
+                reply["update"] = first
+                if choices.count > 1 { reply["choices"] = choices }
+            }
         }
         reply["vaultName"] = active.name
         reply["groups"] = active.root.flattened(excluding: active.excludedFromBrowsing).map { item in

@@ -591,7 +591,6 @@
   "Vista rápida": "Biblioteca",
   "Volver a ofrecer guardar en %@": "Oferecer salvar em %@ novamente",
   "Web": "Site",
-  "Webs en las que pulsaste «No preguntar en esta web». Si quitas una, Hush volverá a ofrecer guardar ahí.": "Sites em que você escolheu “Não perguntar neste site”. Se remover um, o Hush voltará a oferecer salvar ali.",
   "Ya están todos los logos": "Todos os logos já estão aqui",
   "abrir web": "abrir site",
   "ahora": "agora",
@@ -634,5 +633,6 @@
   "⌫ o ⌘⌫": "⌫ ou ⌘⌫",
   "Hush desactivado en estas webs": "Hush desativado nestes sites",
   "Volver a usar Hush en %@": "Voltar a usar o Hush em %@",
-  "En estas webs la extensión no hace nada en la página: ni sugiere cuentas, ni rellena, ni ofrece guardar. Útil si ahí usas otro gestor de contraseñas. También puedes desactivarla desde la extensión, en la web abierta. El cambio se nota al recargar la web.": "Nestes sites a extensão não faz nada na página: não sugere contas, não preenche e não oferece salvar. Útil se você usa outro gerenciador de senhas ali. Você também pode desativá-la pela extensão, no site aberto. A mudança vale ao recarregar a página."
+  "En estas webs la extensión no hace nada en la página: ni sugiere cuentas, ni rellena, ni ofrece guardar. Útil si ahí usas otro gestor de contraseñas. También puedes desactivarla desde la extensión, en la web abierta. El cambio se nota al recargar la web.": "Nestes sites a extensão não faz nada na página: não sugere contas, não preenche e não oferece salvar. Útil se você usa outro gerenciador de senhas ali. Você também pode desativá-la pela extensão, no site aberto. A mudança vale ao recarregar a página.",
+  "Aquí Hush no ofrece guardar ni actualizar contraseñas, pero sigue sugiriendo y rellenando tus cuentas. Se añaden con «Nunca en esta web» en el aviso de guardar o escribiéndolas aquí. Si quitas una, Hush volverá a preguntar ahí.": "Nesses sites, o Hush não oferece salvar nem atualizar senhas, mas continua sugerindo e preenchendo suas contas. Adicione com “Nunca neste site” no aviso de salvar ou digite aqui. Se remover um, o Hush voltará a perguntar."
 }

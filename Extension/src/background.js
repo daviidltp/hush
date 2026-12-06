@@ -414,13 +414,14 @@ async function handleSave(message, sender, url) {
       if (!password || !/^https?:/.test(url)) return { ok: false };
       if (!(await offersToSave(url))) return { ok: false };
       let user = text(message.user, 1024).trim();
+      const previous = text(message.previous, 4096);
       const site = await siteOf(url);
       if (!site || !latest()) return { ok: false };
       const remembered = tabUsers.get(tabId);
       if (!user && remembered && remembered.expires > Date.now() && remembered.site === site) user = remembered.user;
       const pending = offers.get(tabId);
       if (pending && pending.site === site && pending.user === user && pending.password === password) return { ok: true };
-      const check = await call("save-check", { url, user, password });
+      const check = await call("save-check", { url, user, password, previous });
       if (!latest()) return { ok: false };
       if (check.known && offers.get(tabId)?.site === site) {
         // Lo que acabas de escribir ya está en Hush: una oferta anterior de esta web (p. ej. una contraseña
@@ -432,7 +433,7 @@ async function handleSave(message, sender, url) {
       if (check.error || check.known || check.disabled) return { ok: false };
       forgetOffer(tabId);
       tabUsers.delete(tabId);
-      const offer = { id: crypto.randomUUID(), site: check.site || site, url, user, password, check, expires: Date.now() + OFFER_TTL };
+      const offer = { id: crypto.randomUUID(), site: check.site || site, url, user, password, previous, check, expires: Date.now() + OFFER_TTL };
       offers.set(tabId, offer);
       expireLater(tabId, offer);
       // Aviso a la página principal (si la web navega, la página nueva lo pide al cargar).
@@ -451,13 +452,14 @@ async function handleSave(message, sender, url) {
       const animate = Date.now() - offer.shownAt < 1500 ? "slide" : "fade";
       return {
         id: offer.id, animate, user: offer.user, password: offer.password, title: check.title, web: check.web,
-        locked: !!check.locked, update: check.update ?? null, groups: check.groups ?? [], vaultName: check.vaultName ?? "",
+        locked: !!check.locked, update: check.update ?? null, choices: check.choices ?? null, groups: check.groups ?? [], vaultName: check.vaultName ?? "",
       };
     }
 
     case "save-recheck": {
-      if (!(await liveOffer(tabId, sender, url))) return { error: "expired" };
-      const reply = await call("save-check", { url, user: text(message.user, 1024).trim(), password: text(message.password, 4096) });
+      const live = await liveOffer(tabId, sender, url);
+      if (!live) return { error: "expired" };
+      const reply = await call("save-check", { url, user: text(message.user, 1024).trim(), password: text(message.password, 4096), previous: live.previous || "" });
       if (reply.locked) return { error: "locked" };
       return reply;
     }
