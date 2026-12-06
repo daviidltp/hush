@@ -16,7 +16,7 @@ struct AgentSettings: View {
                 Toggle("Dejar que los agentes usen tus contraseñas", isOn: $enabled)
                     .onChange(of: enabled) { Preferences.agentsEnabled = enabled }
             } footer: {
-                Text("Claude Code, Codex y otros agentes podrán buscar tus cuentas y usar tus contraseñas mientras Hush esté desbloqueada, sin verlas: la extensión las escribe en la web, o Hush se las pasa una sola vez a la orden que las necesita. Cada agente nuevo necesita tu permiso una vez.")
+                Text("Claude Code, Codex y otros agentes podrán buscar tus cuentas y usar tus contraseñas mientras Hush esté desbloqueada, sin verlas: la extensión las escribe en la web, o Hush se las pasa una sola vez a la orden que las necesita. Cada vez que un agente vaya a usar una contraseña, Hush te pide Touch ID; vale 10 minutos para esa cuenta.")
                     .font(.ui(11)).foregroundStyle(Theme.textTertiary)
             }
 

@@ -125,7 +125,7 @@ let tools: [[String: Any]] = [
     ],
     [
         "name": "hush_fill",
-        "description": "Log in on a website without seeing the password: Hush fills the username and password of this entry into the login form of an open browser tab for that site (the browser needs the Hush extension). First open the login page, then call this with the `id` from hush_search, then submit the form yourself. If the site then asks for a 2FA code, get it with hush_get.",
+        "description": "Log in on a website without seeing the password: Hush fills the username and password of this entry into the login form of an open browser tab for that site (the browser needs the Hush extension). First open the login page, then call this with the `id` from hush_search, then submit the form yourself. The user confirms with Touch ID first (valid 10 minutes per entry), so the call may wait for them. If the site then asks for a 2FA code, get it with hush_get.",
         "inputSchema": [
             "type": "object",
             "properties": ["id": ["type": "string", "description": "Entry id from hush_search."]],
@@ -134,7 +134,7 @@ let tools: [[String: Any]] = [
     ],
     [
         "name": "hush_secret",
-        "description": "Use a password (or a protected field such as an API key) without seeing it, anywhere: terminal, scripts, config, ssh, a browser you drive. Returns the path of a single-use pipe that holds the secret. Read it ONLY inside the command that needs it, e.g. `mysql -p\"$(cat PATH)\"`, `printf %s \"$(cat PATH)\" | gh auth login --with-token`, or `export STRIPE_KEY=\"$(cat PATH)\"` in the same command. Never print, echo, log or save its contents, and never read it on its own. It works once and expires after 2 minutes: call hush_secret again for each use. For website logins in a browser with the Hush extension, prefer hush_fill.",
+        "description": "Use a password (or a protected field such as an API key) without seeing it, anywhere: terminal, scripts, config, ssh, a browser you drive. Returns the path of a single-use pipe that holds the secret. Read it ONLY inside the command that needs it, e.g. `mysql -p\"$(cat PATH)\"`, `printf %s \"$(cat PATH)\" | gh auth login --with-token`, or `export STRIPE_KEY=\"$(cat PATH)\"` in the same command. Never print, echo, log or save its contents, and never read it on its own. It works once and expires after 2 minutes: call hush_secret again for each use. The user confirms each use with Touch ID (valid 10 minutes per entry), so the call may wait for them. For website logins in a browser with the Hush extension, prefer hush_fill.",
         "inputSchema": [
             "type": "object",
             "properties": [
@@ -164,6 +164,7 @@ func explain(_ error: String) -> String {
     case "no-browser": return "No browser with the Hush extension is connected. Open or reload the login page in a browser that has the Hush extension, then call hush_fill again."
     case "no-page": return "No open tab is on a website saved in this entry. Open the site's login page first, then call hush_fill again."
     case "no-field": return "The site is open, but the page lacks a login field. Go to the login form (click \"Log in\" if needed), then call hush_fill again."
+    case "use-denied": return "The user did not approve using this password. Do not retry unless the user asks you to."
     case "empty": return "That secret is empty in Hush."
     case "secret-failed": return "Hush could not hand over the secret. Try again."
     case let code where code.hasPrefix("unknown-field-"): return "This entry lacks a field named \"\(code.dropFirst(14))\". Use hush_get to see its hidden_fields."
