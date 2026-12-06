@@ -183,7 +183,8 @@
     host = document.createElement("hush-autofill");
     host.style.cssText = "all: initial; position: fixed; z-index: 2147483647; top: 0; left: 0; display: none;";
     shadow = host.attachShadow({ mode: "closed" });
-    // Colores de docs/DESIGN_SYSTEM.md (Theme.swift), en claro y en oscuro según el sistema.
+    // Colores de docs/DESIGN_SYSTEM.md (Theme.swift), en claro y en oscuro según el sistema. Tamaños al nivel de
+    // los gestores grandes: título 15 px, usuario 14 px, favicon de 26 px.
     shadow.innerHTML = `<style>
       :host { all: initial; }
       .menu { --bg: #ffffff; --fill: #f2f2f2; --hover: #f4f4f4; --selected: #ececec; --border: #ececec; --border-strong: #d4d4d4;
@@ -191,7 +192,7 @@
         --shadow: 0 16px 40px rgba(0,0,0,.14), 0 3px 10px rgba(0,0,0,.06);
         box-sizing: border-box; background: var(--bg); color: var(--text); overflow: hidden; padding: 6px;
         border: 1px solid var(--border); border-radius: 16px; box-shadow: var(--shadow);
-        font: 14px/1.3 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+        font: 15px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
         -webkit-font-smoothing: antialiased; transform-origin: top left; overflow-y: auto; overscroll-behavior: contain; }
       .menu.in { animation: in .14s cubic-bezier(.2,.8,.2,1); }
       .menu.above { transform-origin: bottom left; }
@@ -205,20 +206,20 @@
           --shadow: 0 16px 40px rgba(0,0,0,.55), 0 3px 10px rgba(0,0,0,.35); }
       }
       svg { width: 16px; height: 16px; display: block; }
-      .head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; color: var(--text-2); font-size: 12px; font-weight: 500; }
+      .head { display: flex; align-items: center; gap: 8px; padding: 6px 8px 8px; color: var(--text-2); font-size: 13px; font-weight: 500; }
       .logo { flex: none; width: 18px; height: 18px; border-radius: 5px; background: url("${APP_ICON}") center / 18px 18px no-repeat; }
-      .head .name { color: var(--text); font-weight: 600; font-size: 13px; }
+      .head .name { color: var(--text); font-weight: 600; font-size: 14px; }
       .head .site { margin-left: auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); }
-      .row { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; padding: 8px; min-height: 52px;
+      .row { display: flex; align-items: center; gap: 12px; width: 100%; box-sizing: border-box; padding: 8px 10px 8px 8px; min-height: 56px;
         border: 0; border-radius: 10px; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
       .row:hover { background: var(--hover); }
       .row.on { background: var(--selected); }
-      .tile { flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--fill); color: var(--text);
+      .tile { flex: none; width: 38px; height: 38px; border-radius: 10px; background: var(--fill); color: var(--text);
         box-shadow: inset 0 0 0 1px var(--border); display: grid; place-items: center; font-weight: 600; font-size: 15px; overflow: hidden; }
-      .tile img { width: 22px; height: 22px; display: block; object-fit: contain; }
+      .tile img { width: 26px; height: 26px; display: block; object-fit: contain; }
       .text { flex: 1; min-width: 0; }
       .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .user { color: var(--text-2); font-size: 13px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .user { color: var(--text-2); font-size: 14px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .key { flex: none; display: none; align-items: center; justify-content: center; width: 26px; height: 22px; border-radius: 6px;
         color: var(--text-2); box-shadow: inset 0 0 0 1px var(--border-strong); }
       .key svg { width: 13px; height: 13px; }
