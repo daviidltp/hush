@@ -20,7 +20,7 @@
   const IDENTITY_TOKENS = new Set(["name", "given-name", "additional-name", "family-name", "email", "tel", "tel-national", "organization",
     "street-address", "address-line1", "address-line2", "address-line3", "postal-code", "address-level1", "address-level2",
     "country", "country-name", "bday", "bday-day", "bday-month", "bday-year"]);
-  const ALIASES = { "cc-given-name": "cc-name", "cc-family-name": "cc-name", "tel-national": "tel", "address-line3": "address-line2" };
+  const ALIASES = { "tel-national": "tel", "address-line3": "address-line2" };
 
   /// El campo según su `autocomplete` («shipping street-address», «section-pago cc-number»…).
   function fromAutocomplete(value) {
@@ -62,6 +62,7 @@
     ["address-level1", /province|provincia|\bstate\b|\bregion\b|county|comunidad autonoma/],
     ["country-name", /country|\bpais\b|\bnation/],
     ["organization", /company|empresa|organi[sz]ation|business name|razon social|\bcompania\b/],
+    ["name", /full ?name|nombre completo|nombre y apellidos?/], // antes que «apellidos» suelto
     ["family-name", /last ?name|surname|family ?name|\blname\b|apellido/],
     ["given-name", /first ?name|given ?name|\bfname\b|forename|\bnombre\b(?! (de usuario|completo|y apellidos))/],
     ["name", /full ?name|nombre completo|nombre y apellidos|your name|\bname\b/],
@@ -177,11 +178,14 @@
       case "given-name": return (options.fullName ? values.name : values["given-name"]) || null;
       case "name": return values.name || null;
       case "address-line1": {
-        // Con un campo aparte para el número, la calle va sin él.
-        const street = options.hasNumber ? splitStreet(values["address-line1"]).street : values["address-line1"];
-        return (options.noLine2 ? [street, values["address-line2"]].filter(Boolean).join(", ") : street) || null;
+        // Con un campo aparte para el número, la calle va sin él (y el piso, sin el número si lo llevaba).
+        const parts = options.hasNumber ? addressParts(values) : { street: values["address-line1"], extra: values["address-line2"] };
+        return (options.noLine2 ? [parts.street, parts.extra].filter(Boolean).join(", ") : parts.street) || null;
       }
-      case "address-number": return splitStreet(values["address-line1"]).number;
+      case "address-line2": return (options.hasNumber ? addressParts(values).extra : values["address-line2"]) || null;
+      case "address-number": return addressParts(values).number;
+      case "cc-given-name": return holderParts(values["cc-name"])[0] || null;
+      case "cc-family-name": return holderParts(values["cc-name"])[1] || null;
       case "country": return countryCode(values["country-name"] || "");
       case "cc-number": {
         const number = values["cc-number"];
@@ -198,6 +202,21 @@
   function splitStreet(text) {
     const match = String(text || "").trim().match(/^(.*?)[,\s]+(?:n[ºo°.]*\s*)?(\d+\s?[a-z]?)$/i);
     return match ? { street: match[1].trim(), number: match[2].replace(/\s/g, "") } : { street: String(text || "").trim(), number: null };
+  }
+
+  /// Calle, número y piso, venga el número al final de la calle («Calle Mayor 5») o al principio del piso («5, 2º B»).
+  function addressParts(values) {
+    const { street, number } = splitStreet(values["address-line1"]);
+    const extra = String(values["address-line2"] || "").trim();
+    if (number) return { street, number, extra };
+    const match = extra.match(/^(?:n[ºo°.]*\s*)?(\d+\s?[a-z]?)\s*(?:,\s*|$)(.*)$/i);
+    return match ? { street, number: match[1].replace(/\s/g, ""), extra: match[2].trim() } : { street, number: null, extra };
+  }
+
+  /// Titular «LUCÍA MARTÍN ORTEGA» → nombre «LUCÍA» y apellidos «MARTÍN ORTEGA».
+  function holderParts(holder) {
+    const words = String(holder || "").trim().split(/\s+/).filter(Boolean);
+    return [words[0] || "", words.slice(1).join(" ")];
   }
 
   // ---------- Listas desplegables ----------

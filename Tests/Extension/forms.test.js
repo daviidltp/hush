@@ -163,3 +163,19 @@ test("caducidad en un campo de mes del navegador y país como código", () => {
   assert.equal(forms.valueFor("country", { "country-name": "España" }, {}), "ES");
   assert.equal(forms.optionFor("country", { "country-name": "España" }, [{ value: "", text: "—" }, { value: "FR", text: "Francia" }, { value: "ES", text: "España" }]), "ES");
 });
+
+test("número escrito en «Número y piso» y «Nombre y apellidos» en un solo campo", () => {
+  const values = { "address-line1": "Calle Mayor", "address-line2": "5, 2.º B" };
+  assert.equal(forms.valueFor("address-line1", values, {}, { hasNumber: true }), "Calle Mayor");
+  assert.equal(forms.valueFor("address-number", values, {}), "5");
+  assert.equal(forms.valueFor("address-line2", values, {}, { hasNumber: true }), "2.º B");
+  assert.equal(forms.valueFor("address-number", { "address-line1": "Calle Mayor", "address-line2": "3º B" }, {}), null);
+  assert.deepEqual(kinds([{ name: "nombre_completo", label: "Nombre y apellidos" }, { type: "email", name: "correo" }]), ["identity:name", "identity:email"]);
+});
+
+test("titular en nombre y apellidos por separado", () => {
+  assert.deepEqual(forms.classify(field({ autocomplete: "cc-given-name" })), { kind: "card", field: "cc-given-name" });
+  const values = { "cc-name": "LUCÍA MARTÍN ORTEGA" };
+  assert.equal(forms.valueFor("cc-given-name", values, {}), "LUCÍA");
+  assert.equal(forms.valueFor("cc-family-name", values, {}), "MARTÍN ORTEGA");
+});
