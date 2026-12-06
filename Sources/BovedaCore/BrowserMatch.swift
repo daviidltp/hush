@@ -89,7 +89,8 @@ public enum BrowserMatch {
         if page.scheme == "http" && entry.scheme == "https" { return false }
         let pageSite = site(of: page.host), entrySite = site(of: entry.host)
         if pageSite == entrySite { return true }
-        return related && page.scheme == "https" && RelatedSites.shareAccount(entry: entrySite, page: pageSite)
+        return related && page.scheme == "https"
+            && RelatedSites.shareAccount(entry: [entry.host, entrySite], page: [page.host, pageSite])
     }
 
     public static func matches(page: String, entry: KDBX.Entry, related: Bool = false, resolve: (String) -> String = { $0 }) -> Bool {
@@ -116,10 +117,12 @@ enum RelatedSites {
         return map
     }()
 
-    /// ¿Una cuenta guardada para `entry` sirve en `page`? (dominios registrables)
-    static func shareAccount(entry: String, page: String) -> Bool {
-        guard entry != page else { return true }
-        return groups[entry]?.contains(page) == true || directed[entry]?.contains(page) == true
+    /// ¿Una cuenta guardada para `entry` sirve en `page`? Se mira el host y su dominio registrable de cada lado,
+    /// porque la lista trae algunos hosts concretos (id.atlassian.com) que no valen para todo su dominio.
+    static func shareAccount(entry: [String], page: [String]) -> Bool {
+        let hosts = entry.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 }
+        let pages = Set(page.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 })
+        return hosts.contains { !(groups[$0] ?? []).isDisjoint(with: pages) || !(directed[$0] ?? []).isDisjoint(with: pages) }
     }
 }
 

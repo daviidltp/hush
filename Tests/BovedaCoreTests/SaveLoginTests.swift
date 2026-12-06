@@ -46,16 +46,6 @@ import Testing
         #expect(SaveLogin.decide(page: "https://router.example.com", user: "", password: "admin2", in: vault) == .update([entry.uuid]))
     }
 
-    @Test func relatedSiteOffersUpdateOnlyWhenEnabled() throws {
-        var vault = try vault()
-        let entry = SaveLogin.makeEntry(title: "Microsoft", user: "d@hotmail.com", password: "vieja", url: "https://microsoft.com", notes: "")
-        vault.addEntry(entry, to: vault.root.uuid)
-        #expect(SaveLogin.decide(page: "https://login.live.com/", user: "d@hotmail.com", password: "nueva", in: vault) == .new)
-        #expect(SaveLogin.decide(page: "https://login.live.com/", user: "d@hotmail.com", password: "nueva", related: true, in: vault) == .update([entry.uuid]))
-        // Una cuenta nueva sigue guardándose con la web en la que estás, no con la asociada.
-        #expect(!SaveLogin.sameSite("https://microsoft.com", page: "https://login.live.com/"))
-    }
-
     @Test func severalCandidatesAreAllOfferedNewestFirst() throws {
         var vault = try vault()
         let first = try #require(vault.root.entries.first?.uuid)

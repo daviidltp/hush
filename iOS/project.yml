@@ -21,6 +21,9 @@ targets:
     platform: iOS
     sources:
       - path: Hush
+      # Avisos de licencia de datos de terceros (la lista de webs asociadas de BovedaCore).
+      - path: ../Resources/ThirdPartyNotices.txt
+        buildPhase: resources
     entitlements:
       path: Hush/Hush.entitlements
       properties:
