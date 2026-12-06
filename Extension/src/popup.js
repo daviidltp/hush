@@ -40,8 +40,19 @@ function iconButton(name, label) {
   return button;
 }
 
+/// Logo de la web de la cuenta (lo manda Hush en las sugerencias) o, si no hay, la inicial.
 function badge(entry) {
-  return el("div", "badge", (entry.title || "?").trim().charAt(0).toUpperCase());
+  const node = el("div", "badge", (entry.title || "?").trim().charAt(0).toUpperCase());
+  if (entry.icon?.startsWith("data:image/")) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.className = "logo";
+    img.src = entry.icon;
+    node.textContent = "";
+    node.append(img);
+    img.addEventListener("error", () => { node.textContent = (entry.title || "?").trim().charAt(0).toUpperCase(); });
+  }
+  return node;
 }
 
 let toastTimer;

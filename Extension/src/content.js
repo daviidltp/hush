@@ -285,11 +285,13 @@
   function tile(entry) {
     const node = el("span", "tile");
     const letter = (entry.title || "?").trim().charAt(0).toUpperCase() || "?";
-    if (siteIconURL && !entry.via && sameSite(entry.url || location.href)) {
+    // El logo de la web de la cuenta que guarda Hush; si no lo tiene, el favicon de la pestaña (misma web); si no, la inicial.
+    const icon = entry.icon?.startsWith("data:image/") ? entry.icon : (siteIconURL && !entry.via && sameSite(entry.url || location.href) ? siteIconURL : null);
+    if (icon) {
       const img = document.createElement("img");
       img.alt = "";
       img.addEventListener("error", () => { node.textContent = letter; });
-      img.src = siteIconURL;
+      img.src = icon;
       node.append(img);
     } else {
       node.textContent = letter;

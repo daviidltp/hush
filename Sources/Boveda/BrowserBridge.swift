@@ -250,9 +250,18 @@ final class BrowserBridge {
         case "list":
             let page = message["url"] as? String ?? ""
             let related = Preferences.relatedSites
+            // El logo de la web de cada cuenta (de la caché de Hush), hasta ~300 KB por respuesta: el navegador
+            // no acepta mensajes de más de 1 MB.
+            var iconBytes = 0
             return ["entries": entries(in: model, annotate: { vault, entry in
+                var extra: [String: Any] = [:]
                 // De una web asociada: con el host guardado, para enseñarlo antes de elegir.
-                related ? BrowserMatch.relatedHost(page: page, entry: entry, resolve: { vault.resolve($0) }).map { ["via": $0] } ?? [:] : [:]
+                if related, let via = BrowserMatch.relatedHost(page: page, entry: entry, resolve: { vault.resolve($0) }) { extra["via"] = via }
+                if iconBytes < 300_000, let icon = FaviconStore.shared.dataURL(for: vault.resolve(entry.url)) {
+                    iconBytes += icon.utf8.count
+                    extra["icon"] = icon
+                }
+                return extra
             }) { vault, entry in BrowserMatch.matches(page: page, entry: entry, related: related, resolve: { vault.resolve($0) }) }]
         case "all":
             return ["entries": entries(in: model) { _, _ in true }]
