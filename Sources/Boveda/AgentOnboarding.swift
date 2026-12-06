@@ -212,7 +212,7 @@ struct AgentOnboarding: View {
 
     private var howItWorks: some View {
         VStack(spacing: 22) {
-            header(title: "Tus agentes, con tus contraseñas", subtitle: "Las usan por ti, pero nunca llegan a verlas.")
+            header(title: "Tus agentes, con tus contraseñas", subtitle: "Buscan tus cuentas y usan las contraseñas por ti, sin llegar a verlas.")
             Grid(horizontalSpacing: 12, verticalSpacing: 12) {
                 GridRow {
                     card(tint: Theme.blue, tag: "hush_fill", title: "Entra en webs", text: "La extensión escribe la contraseña en la página.") { BrowserArt() }
@@ -268,7 +268,7 @@ struct AgentOnboarding: View {
 
     private var connect: some View {
         VStack(spacing: 22) {
-            header(title: "Conecta tu agente", subtitle: "Copia la orden y pégala en la Terminal. Se hace una vez.")
+            header(title: "Conecta tu agente", subtitle: agent == .other ? "Copia la configuración y añádela a tu agente. Se hace una vez." : "Copia la orden y pégala en la Terminal. Se hace una vez.")
             AgentConnectPicker(kind: $agent, path: AgentBridge.agentURL.path)
             HStack(spacing: 10) {
                 Image(systemName: "hand.raised.fill")

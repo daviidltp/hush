@@ -52,7 +52,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .audit: return [L("Filtraciones"), L("2FA"), L("SimpleLogin"), L("Alias de email")]
         case .backups: return [L("Copias de seguridad"), L("Finder")]
         case .browsers: return [L("Extensión"), L("Claves de acceso"), L("Guardar contraseñas"), L("Navegadores conectados")]
-        case .agents: return [L("Claude Code"), L("Codex"), L("Gemini"), L("MCP"), L("Touch ID"), L("Ocultar a los agentes")]
+        case .agents: return [L("Dejar que los agentes usen tus contraseñas"), L("Claude Code"), L("Codex"), L("Gemini"), L("MCP"), L("Touch ID"), L("Ocultar a los agentes")]
         }
     }
 
