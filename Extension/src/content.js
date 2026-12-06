@@ -217,6 +217,10 @@
       .tile { flex: none; width: 38px; height: 38px; border-radius: 10px; background: var(--fill); color: var(--text);
         box-shadow: inset 0 0 0 1px var(--border); display: grid; place-items: center; font-weight: 600; font-size: 15px; overflow: hidden; }
       .tile img { width: 26px; height: 26px; display: block; object-fit: contain; }
+      /* Los logos, siempre sobre blanco: uno con fondo transparente y otro con fondo propio se ven igual (como en la ventana de la extensión). */
+      .tile.logo { background: #ffffff; }
+      /* Un logo con fondo propio (esquinas opacas) ocupa todo el recuadro, como un icono de app. */
+      .tile.logo.full img { width: 100%; height: 100%; object-fit: cover; }
       .text { flex: 1; min-width: 0; }
       .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .user { color: var(--text-2); font-size: 14px; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -282,6 +286,19 @@
     }
   }
 
+  /** Si el logo trae fondo propio: sus cuatro esquinas son opacas. Solo mira logos en data: (no ensucian el lienzo). */
+  function opaqueCorners(img) {
+    if (!img.src.startsWith("data:image/")) return false;
+    try {
+      const size = 16, canvas = document.createElement("canvas");
+      canvas.width = canvas.height = size;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, size, size);
+      const data = ctx.getImageData(0, 0, size, size).data;
+      return [[0, 0], [size - 1, 0], [0, size - 1], [size - 1, size - 1]].every(([x, y]) => data[(y * size + x) * 4 + 3] > 240);
+    } catch { return false; }
+  }
+
   function tile(entry) {
     const node = el("span", "tile");
     const letter = (entry.title || "?").trim().charAt(0).toUpperCase() || "?";
@@ -290,8 +307,10 @@
     if (icon) {
       const img = document.createElement("img");
       img.alt = "";
-      img.addEventListener("error", () => { node.textContent = letter; });
+      img.addEventListener("error", () => { node.classList.remove("logo"); node.textContent = letter; });
+      img.addEventListener("load", () => { if (opaqueCorners(img)) node.classList.add("full"); });
       img.src = icon;
+      node.classList.add("logo");
       node.append(img);
     } else {
       node.textContent = letter;
