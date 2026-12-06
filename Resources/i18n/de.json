@@ -620,7 +620,7 @@
   "cerrar": "schließen",
   "contraseña": "Passwort",
   "copiar": "kopieren",
-  "dejar que «%@» lea tus contraseñas, códigos 2FA y notas, salvo lo que marques como privado (%@)": "„%@“ deine Passwörter, 2FA-Codes und Notizen lesen lassen, außer was du als privat markierst (%@)",
+  "dar a «%@» acceso a tus contraseñas": "„%@“ Zugriff auf deine Passwörter geben",
   "demasiados intentos fallidos. Escribe la contraseña.": "zu viele Fehlversuche. Gib das Passwort ein.",
   "este Mac no tiene Secure Enclave": "dieser Mac hat keine Secure Enclave",
   "https://": "https://",

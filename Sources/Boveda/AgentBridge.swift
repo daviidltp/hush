@@ -104,9 +104,18 @@ final class AgentBridge {
         return pid_t(info.pbi_ppid)
     }
 
+    /// Nombre corto para el aviso de Touch ID y los Ajustes: «Claude Code», no «2.1.337» (así se llama su ejecutable).
+    nonisolated static func displayName(key: String, path: String) -> String {
+        let known = ["com.anthropic.claude-code": "Claude Code", "codex": "Codex", "com.openai.codex": "Codex"]
+        if let identifier = key.split(separator: "/").last.map(String.init), let name = known[identifier] { return name }
+        let components = path.split(separator: "/").map(String.init)
+        if let app = components.last(where: { $0.hasSuffix(".app") }) { return String(app.dropLast(4)) }
+        // Si el ejecutable es solo un número de versión (…/claude/versions/2.1.337), vale más la carpeta del programa.
+        let named = components.reversed().first { !($0.first?.isNumber ?? true) && $0 != "versions" && $0 != "bin" }
+        return named ?? URL(fileURLWithPath: path).lastPathComponent
+    }
+
     nonisolated private static func agent(pid: pid_t, path: String) -> Agent {
-        let components = path.components(separatedBy: "/")
-        let name = components.first { $0.hasSuffix(".app") }.map { String($0.dropLast(4)) } ?? URL(fileURLWithPath: path).lastPathComponent
         var key = "path:" + path
         var code: SecCode?
         var staticCode: SecStaticCode?
@@ -120,7 +129,7 @@ final class AgentBridge {
            let identifier = dict[kSecCodeInfoIdentifier as String] as? String {
             key = "team:\(team)/\(identifier)"
         }
-        return Agent(key: key, name: name, path: path)
+        return Agent(key: key, name: displayName(key: key, path: path), path: path)
     }
 
     // MARK: Agentes aprobados y registro
@@ -223,8 +232,7 @@ final class AgentBridge {
     private func approve(_ agent: Agent) async -> Bool {
         NSApp.activate()
         let context = LAContext()
-        let path = agent.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
-        let reason = L("dejar que «\(agent.name)» lea tus contraseñas, códigos 2FA y notas, salvo lo que marques como privado (\(path))")
+        let reason = L("dar a «\(agent.name)» acceso a tus contraseñas")
         return await withCheckedContinuation { continuation in
             context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in continuation.resume(returning: ok) }
         }

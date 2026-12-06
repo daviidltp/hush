@@ -47,7 +47,7 @@ struct AgentSettings: View {
                 }
                 ForEach(approved.keys.sorted(), id: \.self) { key in
                     HStack {
-                        Text(approved[key] ?? key)
+                        Text(AgentBridge.displayName(key: key, path: approved[key] ?? key))
                         Spacer()
                         Button("Quitar permiso") { AgentBridge.approved[key] = nil }
                     }
