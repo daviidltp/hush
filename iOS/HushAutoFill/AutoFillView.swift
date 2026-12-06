@@ -214,13 +214,13 @@ final class AutoFillModel {
     private static func page(_ service: String) -> String { service.contains("://") ? service : "https://" + service }
 
     /// Igual que en el Mac: ya está, otra contraseña para esa cuenta (actualizar) o cuenta nueva.
-    /// Una app no tiene web: se busca por su nombre en el título y el usuario.
+    /// Una app no tiene web: se busca por su nombre en el título y el usuario, solo entre entradas sin web.
     private static func decide(_ offer: SaveOffer, in vault: Vault) -> SaveLogin.Decision {
         guard let app = offer.appName else {
             return SaveLogin.decide(page: page(offer.service), user: offer.user, password: offer.password, in: vault)
         }
         let found = vault.root.allEntries(excluding: vault.excludedFromBrowsing).filter { entry in
-            entry.kind == .login && entry.title.caseInsensitiveCompare(app) == .orderedSame
+            entry.kind == .login && vault.resolve(entry.url).isEmpty && entry.title.caseInsensitiveCompare(app) == .orderedSame
                 && vault.resolve(entry.userName).caseInsensitiveCompare(offer.user) == .orderedSame
         }.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
         if found.contains(where: { vault.resolve($0.string(FieldKey.password)) == offer.password }) { return .known }
