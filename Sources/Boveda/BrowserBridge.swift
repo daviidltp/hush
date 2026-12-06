@@ -196,10 +196,10 @@ final class BrowserBridge {
 
     // MARK: Navegadores emparejados
 
-    private static let pairedKey = "browserClients"
+    nonisolated private static let pairedKey = "browserClients"
 
     /// Navegadores aceptados: identificador de la extensión → nombre del navegador.
-    static var paired: [String: String] {
+    nonisolated static var paired: [String: String] {
         get { UserDefaults.standard.dictionary(forKey: pairedKey) as? [String: String] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: pairedKey) }
     }

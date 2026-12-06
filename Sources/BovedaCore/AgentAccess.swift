@@ -10,7 +10,7 @@ public enum AgentAccess {
     public static let hiddenKey = "Hush_SinAgentes"
 
     /// Campos que nunca se dan tal cual: los del 2FA (se da el código, no la semilla), las passkeys y los datos internos.
-    static func isInternalField(_ key: String) -> Bool {
+    public static func isInternalField(_ key: String) -> Bool {
         FieldKey.standard.contains(key) || TOTP.fieldKeys.contains(key) || key.hasPrefix("KPEX_PASSKEY_") || key.hasPrefix("Boveda_")
     }
 }

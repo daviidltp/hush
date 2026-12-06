@@ -232,9 +232,65 @@ final class AgentBridge {
                 return await BrowserBridge.shared.agentFill(entry, in: vault)
             }
             return ["error": "not-found"]
+        case "secret":
+            guard let text = message["id"] as? String, let id = UUID(uuidString: text) else { return ["error": "not-found"] }
+            let requested = (message["field"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "password"
+            for vault in model.openVaults where vault.isVisibleToAgents(id) {
+                let view = vault.agentView
+                guard let entry = view.locate(id)?.entry else { continue }
+                let key = requested.lowercased() == "password" ? FieldKey.password : requested
+                guard key == FieldKey.password || !AgentAccess.isInternalField(key),
+                      entry.strings.contains(where: { $0.key == key }) else { return ["error": "unknown-field-\(requested)"] }
+                let value = view.resolve(entry.string(key))
+                guard !value.isEmpty else { return ["error": "empty"] }
+                guard let path = Self.handOver(value, in: BrowserBridge.supportFolder.appending(path: "agent-secrets")) else { return ["error": "secret-failed"] }
+                Self.record(agent, title: key == FieldKey.password ? entry.title : "\(entry.title) · \(key)", vault: vault.name)
+                return ["path": path, "expires_in_seconds": Int(Self.handOverLifetime), "single_use": true]
+            }
+            return ["error": "not-found"]
         default:
             return ["error": "bad-request"]
         }
+    }
+
+    // MARK: Secretos de un solo uso
+
+    nonisolated static let handOverLifetime: TimeInterval = 120
+
+    /// Deja el secreto en una tubería con nombre (FIFO) que solo puede abrir tu usuario. El agente la usa dentro de una
+    /// orden («$(cat ruta)»), así que la contraseña llega al programa sin pasar por la conversación. Se puede leer una sola
+    /// vez: después (o a los dos minutos si nadie la lee) la tubería desaparece.
+    nonisolated static func handOver(_ value: String, in folder: URL) -> String? {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        chmod(folder.path, 0o700)
+        let path = folder.appending(path: UUID().uuidString.lowercased()).path
+        guard mkfifo(path, 0o600) == 0 else { return nil }
+        let data = Array(value.utf8)
+        Thread.detachNewThread {
+            defer { unlink(path) }
+            let deadline = Date().addingTimeInterval(handOverLifetime)
+            // Sin lector, abrir para escribir sin bloquear falla (ENXIO): se espera a que alguien la abra.
+            var fd: Int32 = -1
+            while fd < 0 && Date() < deadline {
+                fd = open(path, O_WRONLY | O_NONBLOCK)
+                if fd < 0 { usleep(50_000) }
+            }
+            guard fd >= 0 else { return }
+            unlink(path)  // Nadie más puede abrirla ya.
+            _ = fcntl(fd, F_SETFL, 0)
+            var on: Int32 = 1
+            setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+            data.withUnsafeBytes { buffer in
+                var offset = 0
+                while offset < buffer.count {
+                    let n = write(fd, buffer.baseAddress! + offset, buffer.count - offset)
+                    if n <= 0 { break }
+                    offset += n
+                }
+            }
+            close(fd)
+        }
+        return path
     }
 
     /// Permiso para un agente nuevo: con Touch ID o la contraseña del Mac (un agente no puede ponerla por ti).

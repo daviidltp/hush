@@ -116,7 +116,7 @@ let tools: [[String: Any]] = [
     ],
     [
         "name": "hush_get",
-        "description": "Get one entry from Hush: username, URL, current 2FA code, notes and non-secret custom fields. Passwords and protected fields (API keys, PINs…) are never returned; to log in, use hush_fill. Use the `id` from hush_search; every read is logged and shown to the user.",
+        "description": "Get one entry from Hush: username, URL, current 2FA code, notes and non-secret custom fields. Passwords and protected fields (API keys, PINs…) are never returned here; to use them, call hush_fill (website login) or hush_secret (anywhere else). Use the `id` from hush_search; every read is logged and shown to the user.",
         "inputSchema": [
             "type": "object",
             "properties": ["id": ["type": "string", "description": "Entry id from hush_search."]],
@@ -129,6 +129,18 @@ let tools: [[String: Any]] = [
         "inputSchema": [
             "type": "object",
             "properties": ["id": ["type": "string", "description": "Entry id from hush_search."]],
+            "required": ["id"],
+        ],
+    ],
+    [
+        "name": "hush_secret",
+        "description": "Use a password (or a protected field such as an API key) without seeing it, anywhere: terminal, scripts, config, ssh, a browser you drive. Returns the path of a single-use pipe that holds the secret. Read it ONLY inside the command that needs it, e.g. `mysql -p\"$(cat PATH)\"`, `printf %s \"$(cat PATH)\" | gh auth login --with-token`, or `export STRIPE_KEY=\"$(cat PATH)\"` in the same command. Never print, echo, log or save its contents, and never read it on its own. It works once and expires after 2 minutes: call hush_secret again for each use. For website logins in a browser with the Hush extension, prefer hush_fill.",
+        "inputSchema": [
+            "type": "object",
+            "properties": [
+                "id": ["type": "string", "description": "Entry id from hush_search."],
+                "field": ["type": "string", "description": "Which secret: \"password\" (default) or the name of a field listed in hidden_fields by hush_get."],
+            ],
             "required": ["id"],
         ],
     ],
@@ -152,6 +164,9 @@ func explain(_ error: String) -> String {
     case "no-browser": return "No browser with the Hush extension is connected. Open or reload the login page in a browser that has the Hush extension, then call hush_fill again."
     case "no-page": return "No open tab is on a website saved in this entry. Open the site's login page first, then call hush_fill again."
     case "no-field": return "The site is open, but the page lacks a login field. Go to the login form (click \"Log in\" if needed), then call hush_fill again."
+    case "empty": return "That secret is empty in Hush."
+    case "secret-failed": return "Hush could not hand over the secret. Try again."
+    case let code where code.hasPrefix("unknown-field-"): return "This entry lacks a field named \"\(code.dropFirst(14))\". Use hush_get to see its hidden_fields."
     case "timeout": return "The browser did not answer in time. Reload the login page and call hush_fill again."
     case "insecure-page": return "The page is not encrypted (http), so Hush will not fill the password there."
     default: return "Hush answered: \(error)."
@@ -164,6 +179,7 @@ func callTool(_ name: String, _ arguments: [String: Any]) -> (text: String, isEr
     case "hush_search": request = ["type": "search", "query": arguments["query"] as? String ?? "", "url": arguments["url"] as? String ?? ""]
     case "hush_get": request = ["type": "get", "id": arguments["id"] as? String ?? ""]
     case "hush_fill": request = ["type": "fill", "id": arguments["id"] as? String ?? ""]
+    case "hush_secret": request = ["type": "secret", "id": arguments["id"] as? String ?? "", "field": arguments["field"] as? String ?? ""]
     case "hush_unlock": request = ["type": "unlock"]
     default: return ("Unknown tool \(name).", true)
     }
@@ -195,7 +211,7 @@ func handle(_ message: [String: Any]) {
             "protocolVersion": version,
             "capabilities": ["tools": [String: Any]()],
             "serverInfo": ["name": "hush", "version": info],
-            "instructions": "Hush is the user's password manager. Use hush_search to find a login. To log in on a website, open its login page and call hush_fill: Hush types the username and password into the page, you never see the password. hush_get gives the username, current 2FA code and notes. Private entries are never returned.",
+            "instructions": "Hush is the user's password manager. Use hush_search to find a login. To log in on a website, open its login page and call hush_fill: Hush types the username and password into the page, you never see the password. To use a password or API key anywhere else (terminal, scripts, ssh…), call hush_secret and read the pipe it returns only inside the command that needs it, never printing it. hush_get gives the username, current 2FA code and notes. Private entries are never returned.",
         ]])
     case "ping":
         send(["jsonrpc": "2.0", "id": id, "result": [String: Any]()])

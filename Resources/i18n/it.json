@@ -141,7 +141,7 @@
   "Cifrado aquí, sin cuentas": "Cifrato qui, senza account",
   "Cinco palabras al azar: fácil de recordar y muy difícil de adivinar": "Cinque parole a caso: facili da ricordare e molto difficili da indovinare",
   "Claro": "Chiaro",
-  "Claude Code, Codex y otros agentes podrán buscar tus cuentas y ver el usuario y el código 2FA mientras Hush esté desbloqueada. Nunca ven las contraseñas: para entrar en una web usan el autorrelleno de la extensión. Cada agente nuevo necesita tu permiso una vez.": "Claude Code, Codex e altri agenti potranno cercare i tuoi account e vedere il nome utente e il codice 2FA mentre Hush è sbloccata. Non vedono mai le password: per accedere a un sito usano la compilazione automatica dell’estensione. Ogni nuovo agente ha bisogno del tuo permesso una volta.",
+  "Claude Code, Codex y otros agentes podrán buscar tus cuentas y usar tus contraseñas mientras Hush esté desbloqueada, sin verlas: la extensión las escribe en la web, o Hush se las pasa una sola vez a la orden que las necesita. Cada agente nuevo necesita tu permiso una vez.": "Claude Code, Codex e altri agenti possono cercare i tuoi account e usare le tue password mentre Hush è sbloccata, senza vederle: l’estensione le inserisce nel sito, oppure Hush le passa una sola volta al comando che ne ha bisogno. Ogni nuovo agente ha bisogno del tuo permesso una volta.",
   "Clave de acceso guardada para %@": "Passkey salvata per %@",
   "Clave de la API": "Chiave API",
   "Claves de acceso": "Passkey",
