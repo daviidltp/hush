@@ -591,7 +591,6 @@
   "Vista rápida": "Libreria",
   "Volver a ofrecer guardar en %@": "Proponi di nuovo di salvare su %@",
   "Web": "Sito web",
-  "Webs en las que pulsaste «No preguntar en esta web». Si quitas una, Hush volverá a ofrecer guardar ahí.": "Siti in cui hai scelto «Non chiedere su questo sito». Se ne rimuovi uno, Hush proporrà di nuovo di salvare lì.",
   "Ya están todos los logos": "Ci sono già tutti i logo",
   "abrir web": "apri sito",
   "ahora": "adesso",
@@ -634,5 +633,6 @@
   "⌫ o ⌘⌫": "⌫ o ⌘⌫",
   "Hush desactivado en estas webs": "Hush disattivato su questi siti",
   "Volver a usar Hush en %@": "Usa di nuovo Hush su %@",
-  "En estas webs la extensión no hace nada en la página: ni sugiere cuentas, ni rellena, ni ofrece guardar. Útil si ahí usas otro gestor de contraseñas. También puedes desactivarla desde la extensión, en la web abierta. El cambio se nota al recargar la web.": "Su questi siti l’estensione non fa nulla nella pagina: niente suggerimenti, niente compilazione, nessuna proposta di salvare. Utile se lì usi un altro gestore di password. Puoi disattivarla anche dall’estensione, sul sito aperto. La modifica vale dopo aver ricaricato la pagina."
+  "En estas webs la extensión no hace nada en la página: ni sugiere cuentas, ni rellena, ni ofrece guardar. Útil si ahí usas otro gestor de contraseñas. También puedes desactivarla desde la extensión, en la web abierta. El cambio se nota al recargar la web.": "Su questi siti l’estensione non fa nulla nella pagina: niente suggerimenti, niente compilazione, nessuna proposta di salvare. Utile se lì usi un altro gestore di password. Puoi disattivarla anche dall’estensione, sul sito aperto. La modifica vale dopo aver ricaricato la pagina.",
+  "Aquí Hush no ofrece guardar ni actualizar contraseñas, pero sigue sugiriendo y rellenando tus cuentas. Se añaden con «Nunca en esta web» en el aviso de guardar o escribiéndolas aquí. Si quitas una, Hush volverá a preguntar ahí.": "Su questi siti Hush non propone di salvare o aggiornare le password, ma continua a suggerire e compilare i tuoi account. Aggiungili con «Mai su questo sito» nell’avviso di salvataggio o scrivili qui. Se ne rimuovi uno, Hush tornerà a chiedere."
 }

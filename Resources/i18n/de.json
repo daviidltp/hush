@@ -591,7 +591,6 @@
   "Vista rápida": "Mediathek",
   "Volver a ofrecer guardar en %@": "Auf %@ wieder Speichern anbieten",
   "Web": "Website",
-  "Webs en las que pulsaste «No preguntar en esta web». Si quitas una, Hush volverá a ofrecer guardar ahí.": "Websites, auf denen du „Auf dieser Website nicht fragen“ gewählt hast. Entfernst du eine, bietet Hush dort wieder das Speichern an.",
   "Ya están todos los logos": "Alle Logos sind schon da",
   "abrir web": "Website öffnen",
   "ahora": "jetzt",
@@ -634,5 +633,6 @@
   "⌫ o ⌘⌫": "⌫ oder ⌘⌫",
   "Hush desactivado en estas webs": "Hush auf diesen Websites deaktiviert",
   "Volver a usar Hush en %@": "Hush auf %@ wieder verwenden",
-  "En estas webs la extensión no hace nada en la página: ni sugiere cuentas, ni rellena, ni ofrece guardar. Útil si ahí usas otro gestor de contraseñas. También puedes desactivarla desde la extensión, en la web abierta. El cambio se nota al recargar la web.": "Auf diesen Websites macht die Erweiterung auf der Seite nichts: keine Vorschläge, kein Ausfüllen, kein Angebot zum Speichern. Praktisch, wenn du dort einen anderen Passwortmanager nutzt. Du kannst sie auch in der Erweiterung auf der geöffneten Website deaktivieren. Die Änderung gilt nach dem Neuladen der Seite."
+  "En estas webs la extensión no hace nada en la página: ni sugiere cuentas, ni rellena, ni ofrece guardar. Útil si ahí usas otro gestor de contraseñas. También puedes desactivarla desde la extensión, en la web abierta. El cambio se nota al recargar la web.": "Auf diesen Websites macht die Erweiterung auf der Seite nichts: keine Vorschläge, kein Ausfüllen, kein Angebot zum Speichern. Praktisch, wenn du dort einen anderen Passwortmanager nutzt. Du kannst sie auch in der Erweiterung auf der geöffneten Website deaktivieren. Die Änderung gilt nach dem Neuladen der Seite.",
+  "Aquí Hush no ofrece guardar ni actualizar contraseñas, pero sigue sugiriendo y rellenando tus cuentas. Se añaden con «Nunca en esta web» en el aviso de guardar o escribiéndolas aquí. Si quitas una, Hush volverá a preguntar ahí.": "Auf diesen Websites bietet Hush nicht an, Passwörter zu speichern oder zu aktualisieren, schlägt deine Konten aber weiter vor und füllt sie aus. Du fügst sie mit „Nie auf dieser Website“ in der Speichern-Abfrage hinzu oder gibst sie hier ein. Entfernst du eine, fragt Hush dort wieder."
 }

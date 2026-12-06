@@ -10,6 +10,7 @@ struct BrowserSettings: View {
     @State private var neverSites = Preferences.neverSaveSites
     @State private var disabledSites = Preferences.disabledSites
     @State private var newDisabledSite = ""
+    @State private var newNeverSite = ""
 
     var body: some View {
         Form {
@@ -50,9 +51,6 @@ struct BrowserSettings: View {
             }
 
             Section {
-                if neverSites.isEmpty {
-                    Text("Ninguna todavía.").foregroundStyle(Theme.textSecondary)
-                }
                 ForEach(neverSites, id: \.self) { site in
                     HStack {
                         Text(site)
@@ -64,10 +62,17 @@ struct BrowserSettings: View {
                         .help(L("Volver a ofrecer guardar en \(site)"))
                     }
                 }
+                HStack {
+                    TextField("", text: $newNeverSite, prompt: Text(verbatim: "ejemplo.com"))
+                        .labelsHidden()
+                        .onSubmit(addNeverSite)
+                    Button("Añadir", action: addNeverSite)
+                        .disabled(siteKey(newNeverSite) == nil)
+                }
             } header: {
                 Text("No preguntar en estas webs")
             } footer: {
-                Text("Webs en las que pulsaste «No preguntar en esta web». Si quitas una, Hush volverá a ofrecer guardar ahí.")
+                Text("Aquí Hush no ofrece guardar ni actualizar contraseñas, pero sigue sugiriendo y rellenando tus cuentas. Se añaden con «Nunca en esta web» en el aviso de guardar o escribiéndolas aquí. Si quitas una, Hush volverá a preguntar ahí.")
                     .font(.ui(11)).foregroundStyle(Theme.textTertiary)
             }
             .disabled(!offerToSave)
@@ -138,6 +143,13 @@ struct BrowserSettings: View {
         guard !trimmed.isEmpty, !trimmed.contains(" ") else { return nil }
         let site = SaveLogin.siteKey(for: trimmed.contains("://") ? trimmed : "https://\(trimmed)")
         return site?.contains(".") == true ? site : nil
+    }
+
+    private func addNeverSite() {
+        guard let site = siteKey(newNeverSite) else { return }
+        Preferences.neverSaveSites = SaveLogin.adding(site, to: Preferences.neverSaveSites)
+        neverSites = Preferences.neverSaveSites
+        newNeverSite = ""
     }
 
     private func addDisabledSite() {

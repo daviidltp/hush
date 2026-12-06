@@ -68,6 +68,16 @@
     return fields[1].value === fields[2].value ? fields[1] : null;
   }
 
+  /// Contraseña actual en un formulario de cambio (actual + nueva [+ repetir]): sirve para que Hush encuentre la
+  /// entrada si la web no pide el usuario. Vacía si no es un cambio.
+  function previousPassword(scope, chosen) {
+    const fields = [...scope.querySelectorAll('input[type="password"]')].filter((el) => typed.has(el) && isSecret(el) && el !== chosen);
+    const current = fields.find((el) => autocomplete(el).includes("current-password"));
+    if (current) return current.value;
+    const all = [...scope.querySelectorAll('input[type="password"]')].filter((el) => typed.has(el) && isSecret(el));
+    return all.length >= 2 && all[0] !== chosen && all[0].value !== chosen.value ? all[0].value : "";
+  }
+
   /// Usuario del formulario: el campo marcado como usuario/correo, si no el texto justo antes de la contraseña.
   function userFor(password, scope) {
     const list = [...scope.querySelectorAll("input")];
@@ -112,12 +122,13 @@
       return;
     }
     const user = userFor(field, field.form || scope);
+    const previous = previousPassword(field.form || scope, field);
     const key = `${user}\n${field.value}`;
     if (key === lastSent) return; // el clic en el botón y el envío del formulario llegan juntos
     lastSent = key;
     clearTimeout(lastTimer);
     lastTimer = setTimeout(() => { lastSent = ""; }, 4000);
-    send({ type: "save-capture", user, password: field.value });
+    send({ type: "save-capture", user, password: field.value, previous });
   }
 
   document.addEventListener("submit", (event) => {
@@ -227,6 +238,8 @@
     form { display: grid; gap: 9px; margin: 0; }
     .field { display: grid; gap: 4px; }
     .field > span, .label { color: var(--text3); font-size: 11px; font-weight: 600; }
+    .choose select { width: 100%; margin: 0; background: var(--fill); color: var(--text); border: 1px solid var(--border);
+      border-radius: 10px; padding: 7px 10px; font: inherit; }
     input, textarea { width: 100%; margin: 0; background: var(--fill); color: var(--text); border: 1px solid var(--border);
       border-radius: 10px; padding: 7px 10px; font: inherit; outline: none; }
     textarea { resize: vertical; min-height: 52px; }
@@ -284,6 +297,7 @@
               <button type="button" class="icon-button edit" aria-expanded="false" aria-label="Editar antes de guardar" title="Editar">${ICONS.pencil}</button>
               <button type="button" class="badge update">Actualizar</button>
             </div>
+            <label class="field choose" hidden><span>¿Qué cuenta actualizas?</span><select name="entry"></select></label>
             <p class="hint"></p>
             <form class="editor" novalidate hidden>
               <label class="field" data-new><span>Título</span><input name="title" autocomplete="off" spellcheck="false" maxlength="1024"></label>
@@ -303,7 +317,7 @@
               <label class="chip" data-folder title="Carpeta">${ICONS.folder}<span class="folder-name"></span>${ICONS.chevron}
                 <select name="group" aria-label="Carpeta"></select></label>
             </div>
-            <button type="button" class="never">No preguntar en esta web</button>
+            <button type="button" class="never">Nunca en esta web</button>
           </footer>
           <p class="status" role="status" aria-live="polite"></p>
         </div>
@@ -361,6 +375,10 @@
       $(".eye").setAttribute("aria-label", show ? "Ocultar contraseña" : "Mostrar contraseña");
     }));
     $('select[name="group"]').addEventListener("change", () => showFolder());
+    $('select[name="entry"]').addEventListener("change", trusted(() => {
+      const choice = panel.offer.choices?.find((c) => c.uuid === $('select[name="entry"]').value);
+      if (choice) { panel.offer.update = choice; showItem(); }
+    }));
     $(".editor").addEventListener("submit", (event) => {
       event.preventDefault();
       if (event.isTrusted) save(); // Enter en un campo del panel; la página no puede enviarlo
@@ -404,7 +422,7 @@
     const { root, offer } = panel;
     const $ = (s) => root.querySelector(s);
     const title = offer.update ? (offer.update.title || offer.title) : $('[name="title"]').value.trim() || offer.title;
-    const user = offer.update ? offer.user : $('[name="user"]').value.trim();
+    const user = offer.update ? (offer.update.user || offer.user) : $('[name="user"]').value.trim();
     $(".name").textContent = title || "Sin título";
     $(".user").textContent = user || "Sin usuario";
     $(".avatar").textContent = (title || "?").charAt(0).toUpperCase();
@@ -428,6 +446,20 @@
     // Al actualizar se ve la contraseña nueva (con el ojo); para guardar, los datos se editan con el lápiz.
     if (update) $(".editor").hidden = false;
     else $(".editor").hidden = $(".edit").getAttribute("aria-expanded") !== "true";
+    // Varias cuentas de esta web encajan: eliges cuál actualizar (por defecto, la última que cambiaste).
+    const choices = update && offer.choices?.length > 1 ? offer.choices : null;
+    $(".choose").hidden = !choices;
+    if (choices) {
+      const entry = $('select[name="entry"]');
+      entry.textContent = "";
+      for (const choice of choices) {
+        const option = document.createElement("option");
+        option.value = choice.uuid;
+        option.textContent = `${choice.title || "Sin título"} · ${choice.user || "Sin usuario"}`;
+        entry.append(option);
+      }
+      entry.value = update.uuid;
+    }
     $(".hint").textContent = offer.locked ? "Hush está bloqueada: al guardar te pedirá Touch ID o la contraseña." : "";
 
     const fill = (name, value) => {

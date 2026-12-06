@@ -591,7 +591,6 @@
   "Vista rápida": "Library",
   "Volver a ofrecer guardar en %@": "Offer to save on %@ again",
   "Web": "Website",
-  "Webs en las que pulsaste «No preguntar en esta web». Si quitas una, Hush volverá a ofrecer guardar ahí.": "Websites where you chose “Never ask on this website”. Remove one and Hush will offer to save there again.",
   "Ya están todos los logos": "All logos are already here",
   "abrir web": "open website",
   "ahora": "now",
@@ -634,5 +633,6 @@
   "⌫ o ⌘⌫": "⌫ or ⌘⌫",
   "Hush desactivado en estas webs": "Hush turned off on these websites",
   "Volver a usar Hush en %@": "Use Hush again on %@",
-  "En estas webs la extensión no hace nada en la página: ni sugiere cuentas, ni rellena, ni ofrece guardar. Útil si ahí usas otro gestor de contraseñas. También puedes desactivarla desde la extensión, en la web abierta. El cambio se nota al recargar la web.": "On these websites the extension does nothing on the page: no suggestions, no autofill, no offer to save. Useful if you use another password manager there. You can also turn it off from the extension on the open website. The change applies when you reload the page."
+  "En estas webs la extensión no hace nada en la página: ni sugiere cuentas, ni rellena, ni ofrece guardar. Útil si ahí usas otro gestor de contraseñas. También puedes desactivarla desde la extensión, en la web abierta. El cambio se nota al recargar la web.": "On these websites the extension does nothing on the page: no suggestions, no autofill, no offer to save. Useful if you use another password manager there. You can also turn it off from the extension on the open website. The change applies when you reload the page.",
+  "Aquí Hush no ofrece guardar ni actualizar contraseñas, pero sigue sugiriendo y rellenando tus cuentas. Se añaden con «Nunca en esta web» en el aviso de guardar o escribiéndolas aquí. Si quitas una, Hush volverá a preguntar ahí.": "Hush won't offer to save or update passwords on these websites, but it still suggests and fills your accounts. Add them with “Never on this website” in the save prompt or type them here. Remove one and Hush will ask there again."
 }

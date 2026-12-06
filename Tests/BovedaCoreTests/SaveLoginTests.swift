@@ -21,7 +21,29 @@ import Testing
     @Test func changedPasswordOffersUpdate() throws {
         let vault = try vault()
         let id = try #require(vault.root.entries.first?.uuid)
-        #expect(SaveLogin.decide(page: "https://github.com/login", user: "david", password: "otra", in: vault) == .update(id))
+        #expect(SaveLogin.decide(page: "https://github.com/login", user: "david", password: "otra", in: vault) == .update([id]))
+    }
+
+    @Test func changeFormWithoutUserFindsEntryByCurrentPassword() throws {
+        let vault = try vault()
+        let id = try #require(vault.root.entries.first?.uuid)
+        // Cambio de contraseña (actual + nueva + repetir) sin campo de usuario.
+        #expect(SaveLogin.decide(page: "https://github.com/settings", user: "", password: "nueva", previous: "s3creta", in: vault) == .update([id]))
+        // Sin usuario ni contraseña actual que encaje: cuenta nueva.
+        #expect(SaveLogin.decide(page: "https://github.com/settings", user: "", password: "nueva", previous: "otra", in: vault) == .new)
+        #expect(SaveLogin.decide(page: "https://github.com/settings", user: "", password: "nueva", in: vault) == .new)
+        // De otra web no vale aunque la contraseña coincida.
+        #expect(SaveLogin.decide(page: "https://gitlab.com/settings", user: "", password: "nueva", previous: "s3creta", in: vault) == .new)
+    }
+
+    @Test func severalCandidatesAreAllOfferedNewestFirst() throws {
+        var vault = try vault()
+        let first = try #require(vault.root.entries.first?.uuid)
+        var copy = SaveLogin.makeEntry(title: "GitHub (2)", user: "david", password: "vieja", url: "https://github.com", notes: "")
+        copy.times = KDBX.Times()
+        copy.times?.lastModificationTime = Date().addingTimeInterval(3600)
+        vault.addEntry(copy, to: vault.root.uuid)
+        #expect(SaveLogin.decide(page: "https://github.com/login", user: "david", password: "nueva", in: vault) == .update([copy.uuid, first]))
     }
 
     @Test func otherUserOrSiteIsNew() throws {
