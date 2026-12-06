@@ -77,8 +77,7 @@ struct AuditScreen: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 4)
                         .padding(.bottom, 4)
-                    card(.pwned, audit: audit, hero: true)
-                    ForEach([Category.weak, .reused, .similar, .expired]) { card($0, audit: audit, hero: false) }
+                    ForEach([Category.pwned, .weak, .reused, .similar, .expired]) { card($0, audit: audit) }
                     allRow(audit).padding(.top, 8)
                     breachesRow
                 } else {
@@ -97,40 +96,41 @@ struct AuditScreen: View {
     }
 
     /// Tarjeta de un apartado: círculo de color con el icono, título, explicación y el número grande.
-    /// La de filtradas va más grande, porque es lo único urgente. Tocarla abre la lista.
-    private func card(_ category: Category, audit: Audit, hero: Bool) -> some View {
+    /// Todas iguales; tocarla abre la lista.
+    private func card(_ category: Category, audit: Audit) -> some View {
         let count = category.ids(audit).count
         let subtitle = category == .pwned ? pwnedSubtitle : category.subtitle
         return NavigationLink(value: category) {
-            VStack(alignment: .leading, spacing: hero ? 14 : 10) {
+            VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .top, spacing: 12) {
-                    CategoryBadge(category: category, size: hero ? 48 : 36)
+                    CategoryBadge(category: category, size: 36)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(category.title)
-                            .font(hero ? .title3.weight(.semibold) : .body.weight(.semibold))
+                            .font(.body.weight(.semibold))
                             .foregroundStyle(Theme.text)
+                        // Siempre reserva dos líneas, para que todas las tarjetas midan lo mismo.
                         Text(subtitle)
-                            .font(hero ? .subheadline : .footnote)
+                            .font(.footnote)
                             .foregroundStyle(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(2, reservesSpace: true)
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(Theme.textTertiary)
-                        .padding(.top, hero ? 6 : 2)
+                        .padding(.top, 2)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(count)")
-                        .font(.system(size: hero ? 44 : 30, weight: .bold).monospacedDigit())
+                        .font(.system(size: 30, weight: .bold).monospacedDigit())
                         .foregroundStyle(Theme.text)
                         .contentTransition(.numericText())
                     Text(count == 1 ? "contraseña" : "contraseñas")
-                        .font(hero ? .title3.weight(.medium) : .body.weight(.medium))
+                        .font(.body.weight(.medium))
                         .foregroundStyle(Theme.textSecondary)
                 }
             }
-            .padding(hero ? 20 : 16)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous).fill(Theme.backgroundSubtle))
             .contentShape(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous))

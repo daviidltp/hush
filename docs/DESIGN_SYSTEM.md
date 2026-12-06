@@ -14,6 +14,6 @@
 ## Auditoría (iPhone)
 
 - Una frase arriba y una tarjeta por apartado, a lo ancho: círculo de color con el icono en blanco, título, explicación corta, chevron y el número grande con «contraseñas».
-- Filtradas va primero y más grande, en naranja (`iconOrange`). Después Débiles (`iconRed`), Repetidas (`iconPink`), Parecidas (`iconPurple`) y Caducadas (`iconBlue`). El color va solo en el círculo; el texto, en `text` y `textSecondary`.
+- Todas las tarjetas tienen el mismo tamaño: el subtítulo reserva siempre dos líneas, aunque ocupe una. Filtradas va primero, en naranja (`iconOrange`). Después Débiles (`iconRed`), Repetidas (`iconPink`), Parecidas (`iconPurple`) y Caducadas (`iconBlue`). El color va solo en el círculo; el texto, en `text` y `textSecondary`.
 - Debajo, «Ver todas con problemas» y el interruptor de buscar en filtraciones, con el mismo círculo.
 - En la lista de contraseñas, las carpetas llevan `folder.fill` en `iconBlue`, como los grupos del Mac; la papelera, en gris.
