@@ -450,9 +450,12 @@ async function handleSave(message, sender, url) {
       // anterior apenas lo llegó a enseñar: en la nueva también se desliza. Si reaparece más tarde, con un fundido.
       offer.shownAt ??= Date.now();
       const animate = Date.now() - offer.shownAt < 1500 ? "slide" : "fade";
+      // El logo: el de Hush (de la cuenta o de la web) y, si falta, el de la pestaña.
+      const icon = typeof check.icon === "string" && check.icon.startsWith("data:image/") ? check.icon
+        : await Promise.race([siteIcon(sender.tab), new Promise((resolve) => setTimeout(() => resolve(null), 300))]);
       return {
         id: offer.id, animate, user: offer.user, password: offer.password, title: check.title, web: check.web,
-        locked: !!check.locked, update: check.update ?? null, choices: check.choices ?? null, groups: check.groups ?? [], vaultName: check.vaultName ?? "",
+        icon, locked: !!check.locked, update: check.update ?? null, choices: check.choices ?? null, groups: check.groups ?? [], vaultName: check.vaultName ?? "",
       };
     }
 

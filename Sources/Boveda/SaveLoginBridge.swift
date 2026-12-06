@@ -76,6 +76,8 @@ extension BrowserBridge {
             "title": SaveLogin.defaultTitle(for: page),
             "web": SaveLogin.defaultURL(for: page),
         ]
+        // El logo de la web, para el aviso (de la caché de Hush; si falta, la extensión usa el de la pestaña).
+        if let icon = FaviconStore.shared.dataURL(for: SaveLogin.defaultURL(for: page)) { reply["icon"] = icon }
         guard let active = model.vault else {
             reply["locked"] = true
             return reply
@@ -91,6 +93,9 @@ extension BrowserBridge {
                 return ["uuid": id.uuidString, "vault": active.url.path, "title": entry.title, "user": active.resolve(entry.userName)]
             }
             if let first = choices.first {
+                // Al actualizar, el logo de la cuenta que se cambia.
+                if let id = ids.first, let entry = active.locate(id)?.entry,
+                   let icon = FaviconStore.shared.dataURL(for: active.resolve(entry.url)) { reply["icon"] = icon }
                 reply["update"] = first
                 if choices.count > 1 { reply["choices"] = choices }
             }
