@@ -169,12 +169,12 @@ private struct SaveIndicator: View {
     }
 }
 
-// MARK: - Barra lateral nativa
+// MARK: - Barra lateral
 
-/// Lista de bases de datos: la activa, las abiertas en segundo plano y las bloqueadas.
+/// Barra lateral por secciones plegables (Categorías, Grupos, Etiquetas, Auditoría y Herramientas), con iconos
+/// rellenos y la fila elegida en una tarjeta. Sigue siendo una lista nativa: flechas, arrastrar y VoiceOver.
 private struct SidebarView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let selection = Binding<SidebarItem?>(
@@ -187,71 +187,54 @@ private struct SidebarView: View {
             }
         )
         List(selection: selection) {
-            Section("Vista rápida") {
-                SidebarLabel(item: .all, title: L("Todas las entradas"), symbol: "tray.full")
-                SidebarLabel(item: .favorites, title: L("Favoritos"), symbol: "star")
-                SidebarLabel(item: .twoFactor, title: L("Códigos 2FA"), symbol: "clock.badge.checkmark")
+            SidebarSection(id: "categorias", title: L("Categorías"), first: true) {
+                SidebarLabel(item: .all, title: L("Todas las entradas"), symbol: "square.stack.3d.up.fill")
+                SidebarLabel(item: .favorites, title: L("Favoritos"), symbol: "star.fill")
+                SidebarLabel(item: .kind(.login), title: L("Contraseñas"), symbol: "key.horizontal.fill")
                 if model.count(.passkeys) > 0 {
-                    SidebarLabel(item: .passkeys, title: L("Claves de acceso"), symbol: "person.badge.key")
+                    SidebarLabel(item: .passkeys, title: L("Claves de acceso"), symbol: "person.badge.key.fill")
                 }
+                SidebarLabel(item: .kind(.note), title: L("Notas seguras"), symbol: "doc.text.fill")
+                SidebarLabel(item: .kind(.card), title: L("Tarjetas"), symbol: "creditcard.fill")
+                SidebarLabel(item: .twoFactor, title: L("Códigos 2FA"), symbol: "clock.badge.checkmark.fill")
                 if model.count(.attachments) > 0 {
-                    SidebarLabel(item: .attachments, title: L("Adjuntos"), symbol: "paperclip")
+                    SidebarLabel(item: .attachments, title: L("Adjuntos"), symbol: "paperclip.circle.fill")
                 }
                 if model.count(.expired) > 0 {
-                    SidebarLabel(item: .expired, title: L("Caducadas"), symbol: "calendar.badge.exclamationmark")
+                    SidebarLabel(item: .expired, title: L("Caducadas"), symbol: "clock.badge.exclamationmark.fill")
                 }
+                if model.vault?.recycleBinUUID != nil { RecycleBinNode() }
             }
 
-            Section {
+            SidebarSection(id: "grupos", title: L("Grupos")) {
                 if let root = model.root {
                     ForEach(root.groups.filter { $0.uuid != model.vault?.recycleBinUUID }, id: \.uuid) { group in
                         GroupNode(group: group)
                     }
                 }
-            } header: {
-                // El «+» va pegado al título y no al borde: macOS pone ahí su chevron de mostrar/ocultar
-                // al pasar el ratón, encoge la cabecera y el «+» saltaba aunque la sección no sea plegable.
-                HStack(spacing: 2) {
-                    Text("Grupos")
-                    Button { model.requestNewGroup(in: model.root?.uuid) } label: {
-                        Image(systemName: "plus").font(.system(size: 11, weight: .semibold))
-                            .frame(width: 24, height: 24)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Nuevo grupo (⌥⌘N)")
-                    .accessibilityLabel("Nuevo grupo")
-                    Spacer(minLength: 0)
+            } accessory: {
+                Button { model.requestNewGroup(in: model.root?.uuid) } label: {
+                    Image(systemName: "folder.fill.badge.plus")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.sidebarIcon)
+                        .frame(width: 24, height: 22)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .help("Nuevo grupo (⌥⌘N)")
+                .accessibilityLabel("Nuevo grupo")
             }
-            .collapsible(false)
 
             let tags = model.vault?.allTags ?? []
             if !tags.isEmpty {
-                Section("Etiquetas") {
+                SidebarSection(id: "etiquetas", title: L("Etiquetas")) {
                     ForEach(tags, id: \.self) { tag in
-                        SidebarLabel(item: .tag(tag), title: tag, symbol: "number")
+                        SidebarLabel(item: .tag(tag), title: tag, symbol: "tag.fill")
                     }
                 }
             }
 
-            if model.vault?.recycleBinUUID != nil {
-                Section {
-                    let trashed = model.vault?.recycleBinUUID.flatMap { model.root?.group($0) }?.groups ?? []
-                    let bin = SidebarLabel(item: .recycleBin, title: L("Papelera"), symbol: "trash")
-                        .contextMenu { Button("Vaciar papelera…", role: .destructive) { model.confirmEmptyRecycleBin() } }
-                    // Los grupos borrados se ven dentro de la papelera para poder restaurarlos.
-                    if trashed.isEmpty {
-                        bin
-                    } else {
-                        DisclosureGroup {
-                            ForEach(trashed, id: \.uuid) { GroupNode(group: $0) }
-                        } label: { bin }
-                    }
-                }
-            }
-
-            Section("Auditoría") {
+            SidebarSection(id: "auditoria", title: L("Auditoría")) {
                 if Preferences.checkBreaches { AuditLabel(kind: .pwned, title: L("Filtradas")) }
                 AuditLabel(kind: .duplicates, title: L("Repetidas"))
                 AuditLabel(kind: .similar, title: L("Parecidas"))
@@ -259,16 +242,158 @@ private struct SidebarView: View {
                 if Preferences.check2FA { AuditLabel(kind: .missing2FA, title: L("Sin 2FA")) }
                 AuditLabel(kind: .all, title: L("Todos los problemas"))
             }
+
+            SidebarSection(id: "herramientas", title: L("Herramientas")) {
+                GeneratorTool()
+                ToolRow(title: L("Informe de contraseñas"), symbol: "heart.text.square.fill", tint: Theme.iconPink, help: L("Informe de contraseñas (⇧⌘R)")) {
+                    model.sheet = .report
+                }
+            }
         }
         .listStyle(.sidebar)
-        // Filas más altas y más aire entre secciones: la barra lateral respiraba poco.
         .environment(\.sidebarRowSize, .large)
         .contextMenu {
             Button("Nuevo grupo") { model.requestNewGroup(in: model.root?.uuid) }
         }
-        .scrollContentBackground(colorScheme == .dark ? .hidden : .automatic)
-        .background(colorScheme == .dark ? Theme.background : .clear)
+        .scrollContentBackground(.hidden)
+        .background(Theme.sidebar)
         .safeAreaInset(edge: .bottom, spacing: 0) { SidebarFooter() }
+    }
+}
+
+/// Sección con cabecera pequeña en gris, una línea fina encima y un chevron a la izquierda para plegarla.
+/// Lo plegado se recuerda entre aperturas.
+private struct SidebarSection<Content: View, Accessory: View>: View {
+    let id: String
+    let title: String
+    var first = false
+    @ViewBuilder var content: Content
+    @ViewBuilder var accessory: Accessory
+    @AppStorage private var collapsed: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(id: String, title: String, first: Bool = false, @ViewBuilder content: () -> Content, @ViewBuilder accessory: () -> Accessory) {
+        self.id = id
+        self.title = title
+        self.first = first
+        self.content = content()
+        self.accessory = accessory()
+        _collapsed = AppStorage(wrappedValue: false, "sidebarCollapsed.\(id)")
+    }
+
+    var body: some View {
+        Section {
+            if !collapsed { content }
+        } header: {
+            VStack(alignment: .leading, spacing: 0) {
+                if !first {
+                    Rectangle().fill(Theme.border).frame(height: 1).padding(.bottom, 10)
+                }
+                HStack(spacing: 6) {
+                    Button {
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { collapsed.toggle() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                                .rotationEffect(.degrees(collapsed ? -90 : 0))
+                                .frame(width: 10)
+                            Text(title).font(.ui(11, .medium))
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundStyle(Theme.textTertiary)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(title)
+                    .accessibilityValue(collapsed ? L("Plegada") : L("Desplegada"))
+                    .accessibilityHint(collapsed ? L("Mostrar") : L("Ocultar"))
+                    accessory
+                }
+                .frame(height: 22)
+            }
+        }
+        .collapsible(false)
+    }
+}
+
+extension SidebarSection where Accessory == EmptyView {
+    init(id: String, title: String, first: Bool = false, @ViewBuilder content: () -> Content) {
+        self.init(id: id, title: title, first: first, content: content, accessory: { EmptyView() })
+    }
+}
+
+/// Fondo de la fila elegida: tarjeta blanca con una sombra mínima en claro y gris en oscuro.
+private struct SidebarCard: View {
+    let selected: Bool
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(selected ? Theme.sidebarSelected : .clear)
+            .shadow(color: .black.opacity(selected && colorScheme == .light ? 0.08 : 0), radius: 1.5, y: 1)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 1)
+            .background(SystemHighlightRemover())
+    }
+}
+
+/// La fila elegida la pinta `SidebarCard`; se quita el resaltado del sistema solo de esa fila (la lista
+/// sigue siendo de barra lateral: márgenes, flechas y VoiceOver nativos).
+private struct SystemHighlightRemover: NSViewRepresentable {
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) { view.apply() }
+
+    final class Probe: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+            DispatchQueue.main.async { [weak self] in self?.apply() }
+        }
+
+        func apply() {
+            var view = superview
+            while let current = view {
+                if let row = current as? NSTableRowView {
+                    if row.selectionHighlightStyle != .none { row.selectionHighlightStyle = .none }
+                    return
+                }
+                view = current.superview
+            }
+        }
+    }
+}
+
+/// Título y número de una fila: el número va en gris, sin cápsula.
+private struct SidebarRowTitle: View {
+    let title: String
+    let count: Int
+    let selected: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.ui(13, selected ? .medium : .regular))
+                .foregroundStyle(selected ? Theme.text : Theme.textSecondary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            if count > 0 {
+                Text("\(count)").font(.ui(12)).monospacedDigit().foregroundStyle(Theme.textTertiary)
+            }
+        }
+    }
+}
+
+private struct SidebarIcon: View {
+    let symbol: String
+    var tint: Color?
+    let selected: Bool
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: 14))
+            .foregroundStyle(tint ?? (selected ? Theme.text : Theme.sidebarIcon))
+            .frame(width: 20)
     }
 }
 
@@ -277,19 +402,77 @@ private struct SidebarLabel: View {
     let item: SidebarItem
     let title: String
     let symbol: String
+    var tint: Color?
 
     var body: some View {
-        Label(title, systemImage: symbol)
-            .lineLimit(1)
-            .badge(model.count(item))
-            .accessibilityLabel(title)
-            .accessibilityValue(model.count(item) > 0 ? "\(model.count(item))" : "")
-            .tag(item)
-            .dropDestination(for: String.self) { items, _ in
-                guard case let .group(groupID) = item else { return false }
-                for text in items { if let id = UUID(uuidString: text) { model.move(id, to: groupID) } }
-                return true
+        let count = model.count(item)
+        let selected = model.sidebar == item
+        Label {
+            SidebarRowTitle(title: title, count: count, selected: selected)
+        } icon: {
+            SidebarIcon(symbol: symbol, tint: tint, selected: selected)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(count > 0 ? "\(count)" : "")
+        .tag(item)
+        .listRowBackground(SidebarCard(selected: selected))
+        .dropDestination(for: String.self) { items, _ in
+            guard case let .group(groupID) = item else { return false }
+            for text in items { if let id = UUID(uuidString: text) { model.move(id, to: groupID) } }
+            return true
+        }
+    }
+}
+
+/// Papelera, al final de las categorías. Los grupos borrados se ven dentro para poder restaurarlos.
+private struct RecycleBinNode: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let trashed = model.vault?.recycleBinUUID.flatMap { model.root?.group($0) }?.groups ?? []
+        let bin = SidebarLabel(item: .recycleBin, title: L("Papelera"), symbol: "trash.fill")
+            .contextMenu { Button("Vaciar papelera…", role: .destructive) { model.confirmEmptyRecycleBin() } }
+        if trashed.isEmpty {
+            bin
+        } else {
+            DisclosureGroup {
+                ForEach(trashed, id: \.uuid) { GroupNode(group: $0) }
+            } label: { bin }
+        }
+    }
+}
+
+/// Fila de herramienta: abre algo en vez de filtrar la lista, con su icono de color.
+private struct ToolRow: View {
+    let title: String
+    let symbol: String
+    let tint: Color
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label {
+                SidebarRowTitle(title: title, count: 0, selected: false)
+            } icon: {
+                SidebarIcon(symbol: symbol, tint: tint, selected: false)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .listRowBackground(SidebarCard(selected: false))
+    }
+}
+
+private struct GeneratorTool: View {
+    @State private var open = false
+
+    var body: some View {
+        ToolRow(title: L("Generador de contraseñas"), symbol: "dice.fill", tint: Theme.iconOrange, help: L("Generador de contraseñas")) { open.toggle() }
+            .popover(isPresented: $open, arrowEdge: .trailing) { GeneratorView(onUse: nil).frame(width: 340) }
     }
 }
 
@@ -326,7 +509,9 @@ private struct GroupNode: View {
     }
 
     private var label: some View {
-        SidebarLabel(item: .group(group.uuid), title: group.displayName, symbol: "folder")
+        // En la papelera, las carpetas van en gris: no son grupos en uso.
+        SidebarLabel(item: .group(group.uuid), title: group.displayName, symbol: "folder.fill",
+                     tint: model.isGroupInRecycleBin(group.uuid) ? nil : Theme.iconBlue)
             .contextMenu {
                 if model.isGroupInRecycleBin(group.uuid) {
                     Button("Restaurar") { model.restore(group.uuid) }
@@ -347,7 +532,7 @@ private struct SidebarFooter: View {
     var body: some View {
         HStack(spacing: 2) {
             DatabaseSwitcher()
-            IconButton(symbol: "lock", help: L("Bloquear todas (⇧⌘L)"), size: 30) { model.lockAll() }
+            IconButton(symbol: "lock.fill", help: L("Bloquear todas (⇧⌘L)"), size: 30) { model.lockAll() }
         }
         .padding(.leading, 8)
         .padding(.trailing, 10)
@@ -356,10 +541,8 @@ private struct SidebarFooter: View {
     }
 }
 
-/// Fila de auditoría: escudo naranja si hay problemas, verde si está todo bien.
+/// Fila de auditoría: escudo relleno rojo o ámbar si hay problemas, verde si está todo bien.
 private struct AuditLabel: View {
-    /// Por qué no se puede decir que una comprobación esté limpia (nil si el resultado es fiable).
-
     @Environment(AppModel.self) private var model
     let kind: AuditKind
     let title: String
@@ -369,24 +552,40 @@ private struct AuditLabel: View {
         let serious = kind == .pwned
         let gap = model.auditGap(kind)
         let unknown = count == 0 ? gap?.text : nil
+        let selected = model.sidebar == .audit(kind)
         Label {
             HStack(spacing: 6) {
                 Text(title)
+                    .font(.ui(13, selected ? .medium : .regular))
+                    .foregroundStyle(selected ? Theme.text : Theme.textSecondary)
+                    .lineLimit(1)
                 if kind == .pwned && AuditServices.shared.checking > 0 {
                     ProgressView().controlSize(.mini).help("Comprobando filtraciones…")
+                }
+                Spacer(minLength: 4)
+                if count > 0 {
+                    // Las filtradas, en una píldora roja: es lo único urgente de la barra.
+                    if serious {
+                        Text("\(count)").font(.ui(11, .semibold)).monospacedDigit().foregroundStyle(.white)
+                            .padding(.horizontal, 6).frame(minWidth: 18, minHeight: 18)
+                            .background(Capsule().fill(Theme.iconRed))
+                    } else {
+                        Text("\(count)").font(.ui(12)).monospacedDigit().foregroundStyle(Theme.textTertiary)
+                    }
                 }
             }
         } icon: {
             // Sin resultado fiable no se pinta el escudo verde: «no comprobado» no es «todo bien».
-            Image(systemName: count > 0 ? "exclamationmark.shield" : (unknown != nil ? "shield" : "checkmark.shield"))
-                .foregroundStyle(count > 0 ? (serious ? Theme.red : Theme.amber) : (unknown != nil ? Theme.textTertiary : Theme.green))
+            SidebarIcon(symbol: count > 0 ? "exclamationmark.shield.fill" : (unknown != nil ? "shield.fill" : "checkmark.shield.fill"),
+                        tint: count > 0 ? (serious ? Theme.iconRed : Theme.iconAmber) : (unknown != nil ? Theme.sidebarIcon : Theme.iconGreen),
+                        selected: selected)
                 .help(gap?.text ?? "")
         }
-        .lineLimit(1)
-        .badge(count)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityValue([count > 0 ? L("\(count) con problemas") : (unknown == nil ? L("sin problemas") : nil), gap?.text].compactMap { $0 }.joined(separator: ". "))
         .tag(SidebarItem.audit(kind))
+        .listRowBackground(SidebarCard(selected: selected))
     }
 }
 

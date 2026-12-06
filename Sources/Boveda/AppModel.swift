@@ -9,6 +9,8 @@ enum SidebarItem: Hashable {
     case all, favorites, twoFactor, passkeys, attachments, expired, recycleBin
     case group(UUID)
     case tag(String)
+    /// Entradas de un tipo (contraseñas, tarjetas o notas), como las categorías de la barra lateral.
+    case kind(EntryKind)
     case audit(AuditKind)
 }
 
@@ -708,6 +710,7 @@ final class AppModel {
         case .recycleBin: list = vault.recycleBinUUID.flatMap { vault.root.group($0) }?.allEntries() ?? []
         case let .group(id): list = vault.root.group(id)?.allEntries(excluding: excluded.subtracting([id])) ?? []
         case let .tag(tag): list = vault.root.allEntries(excluding: excluded).filter { $0.tags.contains(tag) }
+        case let .kind(kind): list = vault.root.allEntries(excluding: excluded).filter { $0.kind == kind }
         }
         let query = search.trimmingCharacters(in: .whitespaces).lowercased()
         if !query.isEmpty {
@@ -769,6 +772,7 @@ final class AppModel {
         case .recycleBin: return vault.recycleBinUUID.flatMap { vault.root.group($0) }?.entryCount() ?? 0
         case let .group(id): return vault.root.group(id)?.entryCount(excluding: excluded.subtracting([id])) ?? 0
         case let .tag(tag): return vault.root.allEntries(excluding: excluded).filter { $0.tags.contains(tag) }.count
+        case let .kind(kind): return vault.root.allEntries(excluding: excluded).filter { $0.kind == kind }.count
         }
     }
 
@@ -789,6 +793,9 @@ final class AppModel {
         case .recycleBin: return L("Papelera")
         case let .group(id): return vault?.root.group(id)?.displayName ?? L("Grupo")
         case let .tag(tag): return "#" + tag
+        case .kind(.login): return L("Contraseñas")
+        case .kind(.card): return L("Tarjetas")
+        case .kind(.note): return L("Notas seguras")
         }
     }
 

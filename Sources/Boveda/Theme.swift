@@ -1,25 +1,31 @@
 import AppKit
 import SwiftUI
 
-/// Tokens de diseño inspirados en Grok: monocromo, rellenos suaves en vez de bordes, todo muy redondeado.
+/// Tokens de diseño: monocromo, rellenos suaves en vez de bordes, todo muy redondeado.
+/// El tema claro usa grises fríos muy suaves (barra lateral gris, contenido blanco, texto casi negro, botón negro).
 /// La tipografía es la del sistema (SF Pro) para que se sienta nativo.
 enum Theme {
     // Fondos. El modo oscuro usa la paleta de Budky Marketing (fondo casi negro, superficies #111/#181818).
     static let background = dynamic(light: 0xFFFFFF, dark: 0x050505)
-    static let backgroundSubtle = dynamic(light: 0xF7F7F7, dark: 0x111111)
-    static let fill = dynamic(light: 0xF2F2F2, dark: 0x181818)
-    static let hover = dynamic(light: 0xF0F0F0, dark: 0x161616)
-    static let selected = dynamic(light: 0xE8E8E8, dark: 0x232526)
-    static let field = dynamic(light: 0xF4F4F4, dark: 0x111111)
+    static let backgroundSubtle = dynamic(light: 0xF7F8FA, dark: 0x111111)
+    static let fill = dynamic(light: 0xF0F2F5, dark: 0x181818)
+    static let hover = dynamic(light: 0xEBEDF0, dark: 0x161616)
+    static let selected = dynamic(light: 0xE6E8EC, dark: 0x232526)
+    static let field = dynamic(light: 0xF0F2F5, dark: 0x111111)
     static let sheet = dynamic(light: 0xFFFFFF, dark: 0x101213)
+    // Barra lateral: gris frío con la fila elegida en una tarjeta blanca (en oscuro, gris sobre negro).
+    static let sidebar = dynamic(light: 0xF0F2F5, dark: 0x050505)
+    static let sidebarSelected = dynamic(light: 0xFFFFFF, dark: 0x232526)
+    /// Iconos rellenos de la barra lateral (pasan de 3:1 sobre la barra en los dos temas).
+    static let sidebarIcon = dynamic(light: 0x7D828C, dark: 0x8C8C8C)
     // Bordes (finos y suaves)
-    static let border = dynamic(light: 0xECECEC, dark: 0x242424)
-    static let borderStrong = dynamic(light: 0xD4D4D4, dark: 0x383838)
+    static let border = dynamic(light: 0xE6E8EC, dark: 0x242424)
+    static let borderStrong = dynamic(light: 0xD3D6DC, dark: 0x383838)
     // Texto
-    static let text = dynamic(light: 0x0D0D0D, dark: 0xFAFAFA)
+    static let text = dynamic(light: 0x16181D, dark: 0xFAFAFA)
     // En claro, los dos grises pasan de 4,5:1 sobre todos los fondos claros (blanco, subtle y fill).
-    static let textSecondary = dynamic(light: 0x595959, dark: 0xB4B4B4)
-    static let textTertiary = dynamic(light: 0x6D6D6D, dark: 0x999999)
+    static let textSecondary = dynamic(light: 0x5B606B, dark: 0xB4B4B4)
+    static let textTertiary = dynamic(light: 0x676C77, dark: 0x999999)
     // Botón principal (negro en claro, blanco en oscuro)
     static let primary = dynamic(light: 0x0D0D0D, dark: 0xFFFFFF)
     static let onPrimary = dynamic(light: 0xFFFFFF, dark: 0x050505)
@@ -29,6 +35,13 @@ enum Theme {
     static let green = dynamic(light: 0x1A7F37, dark: 0x62C28A)
     static let amber = dynamic(light: 0x8F5F00, dark: 0xF1B35B)
     static let red = dynamic(light: 0xCF222E, dark: 0xF27D78)
+    // Iconos de color de la barra lateral (solo iconos, nunca texto): carpetas, herramientas y avisos.
+    static let iconBlue = dynamic(light: 0x2B8FD0, dark: 0x5AB0EA)
+    static let iconOrange = dynamic(light: 0xF2762E, dark: 0xF5924F)
+    static let iconPink = dynamic(light: 0xEE4266, dark: 0xF26D89)
+    static let iconGreen = dynamic(light: 0x23A55A, dark: 0x4CC27E)
+    static let iconAmber = dynamic(light: 0xF0A30A, dark: 0xF1B35B)
+    static let iconRed = dynamic(light: 0xE5383B, dark: 0xE5484D)
 
     static let radius: CGFloat = 10
     static let radiusLarge: CGFloat = 16
