@@ -32,8 +32,18 @@ import Testing
         // Sin usuario ni contraseña actual que encaje: cuenta nueva.
         #expect(SaveLogin.decide(page: "https://github.com/settings", user: "", password: "nueva", previous: "otra", in: vault) == .new)
         #expect(SaveLogin.decide(page: "https://github.com/settings", user: "", password: "nueva", in: vault) == .new)
+        // La contraseña actual manda sobre un usuario recordado de otra cuenta.
+        #expect(SaveLogin.decide(page: "https://github.com/settings", user: "ana", password: "nueva", previous: "s3creta", in: vault) == .update([id]))
         // De otra web no vale aunque la contraseña coincida.
         #expect(SaveLogin.decide(page: "https://gitlab.com/settings", user: "", password: "nueva", previous: "s3creta", in: vault) == .new)
+    }
+
+    @Test func entryWithoutUserStillMatchesPasswordOnlyForms() throws {
+        var vault = try vault()
+        let entry = SaveLogin.makeEntry(title: "Router", user: "", password: "admin1", url: "https://router.example.com", notes: "")
+        vault.addEntry(entry, to: vault.root.uuid)
+        #expect(SaveLogin.decide(page: "https://router.example.com", user: "", password: "admin1", in: vault) == .known)
+        #expect(SaveLogin.decide(page: "https://router.example.com", user: "", password: "admin2", in: vault) == .update([entry.uuid]))
     }
 
     @Test func severalCandidatesAreAllOfferedNewestFirst() throws {

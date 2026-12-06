@@ -14,16 +14,16 @@ public enum SaveLogin {
         case new
     }
 
-    /// Entradas de inicio de sesión de esa web (sin mirar la papelera) que corresponden a lo que has escrito:
-    /// las de ese usuario o, si la web no lo pide (formulario de cambio de contraseña), las que tienen
-    /// la contraseña actual que escribiste. La más reciente primero.
+    /// Entradas de inicio de sesión de esa web (sin mirar la papelera) que corresponden a lo que has escrito.
+    /// En un formulario de cambio de contraseña manda la contraseña actual (las webs no suelen pedir el usuario);
+    /// si no encaja ninguna, o no es un cambio, las de ese usuario. La más reciente primero.
     public static func candidates(page: String, user: String, previous: String = "", in vault: Vault) -> [KDBX.Entry] {
         let site = vault.root.allEntries(excluding: vault.excludedFromBrowsing).filter { entry in
             entry.kind == .login && BrowserMatch.matches(page: page, entry: entry, resolve: { vault.resolve($0) })
         }
         let password = { (entry: KDBX.Entry) in vault.resolve(entry.string(FieldKey.password)) }
-        var found = user.isEmpty ? [] : site.filter { vault.resolve($0.userName).caseInsensitiveCompare(user) == .orderedSame }
-        if found.isEmpty, !previous.isEmpty { found = site.filter { password($0) == previous } }
+        var found = previous.isEmpty ? [] : site.filter { password($0) == previous }
+        if found.isEmpty { found = site.filter { vault.resolve($0.userName).caseInsensitiveCompare(user) == .orderedSame } }
         return found.sorted { ($0.modified ?? .distantPast) > ($1.modified ?? .distantPast) }
     }
 

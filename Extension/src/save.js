@@ -70,11 +70,12 @@
 
   /// Contraseña actual en un formulario de cambio (actual + nueva [+ repetir]): sirve para que Hush encuentre la
   /// entrada si la web no pide el usuario. Vacía si no es un cambio.
+  /// La actual puede haberla rellenado Hush (no la escribiste): aquí solo sirve para buscar, así que cuenta igual.
   function previousPassword(scope, chosen) {
-    const fields = [...scope.querySelectorAll('input[type="password"]')].filter((el) => typed.has(el) && isSecret(el) && el !== chosen);
+    const fields = [...scope.querySelectorAll('input[type="password"]')].filter((el) => isSecret(el) && el !== chosen);
     const current = fields.find((el) => autocomplete(el).includes("current-password"));
     if (current) return current.value;
-    const all = [...scope.querySelectorAll('input[type="password"]')].filter((el) => typed.has(el) && isSecret(el));
+    const all = [...scope.querySelectorAll('input[type="password"]')].filter((el) => isSecret(el) && (el === chosen || visible(el)));
     return all.length >= 2 && all[0] !== chosen && all[0].value !== chosen.value ? all[0].value : "";
   }
 

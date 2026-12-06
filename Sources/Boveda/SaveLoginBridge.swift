@@ -86,7 +86,7 @@ extension BrowserBridge {
         }
         // Solo se actualiza en la base activa (es la que se guarda). Si encajan varias, la extensión deja elegir.
         if case let .update(ids) = SaveLogin.decide(page: page, user: user, password: password, previous: previous, in: active) {
-            let choices: [[String: Any]] = ids.prefix(10).compactMap { id in
+            let choices: [[String: Any]] = ids.compactMap { id in
                 guard let entry = active.locate(id)?.entry else { return nil }
                 return ["uuid": id.uuidString, "vault": active.url.path, "title": entry.title, "user": active.resolve(entry.userName)]
             }
