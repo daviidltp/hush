@@ -105,7 +105,7 @@ func ask(_ request: [String: Any]) -> [String: Any] {
 let tools: [[String: Any]] = [
     [
         "name": "hush_search",
-        "description": "Search the user's Hush password manager. Returns matching entries (title, username, URL, group, custom field names, whether it has 2FA) without secrets. Pass `url` to get the logins for a website, `query` to search by name/username/URL, or nothing to list everything you can access.",
+        "description": "Search the user's Hush password manager. Returns matching entries (title, username, URL, group, custom field names, whether it has 2FA), never passwords. Pass `url` to get the logins for a website, `query` to search by name/username/URL, or nothing to list everything you can access.",
         "inputSchema": [
             "type": "object",
             "properties": [
@@ -116,7 +116,7 @@ let tools: [[String: Any]] = [
     ],
     [
         "name": "hush_get",
-        "description": "Get one entry from Hush with its secrets: username, password, current 2FA code, notes and custom fields (API keys, PINs…). Use the `id` from hush_search. Only ask for what you need for the current task; every read is logged and shown to the user.",
+        "description": "Get one entry from Hush: username, URL, current 2FA code, notes and non-secret custom fields. Passwords and protected fields (API keys, PINs…) are never returned. To log in on a website, open it in the browser that has the Hush extension, focus the username or password field and press ArrowDown then Enter (or Shift+Cmd+L): Hush fills the login without you seeing the password. Use the `id` from hush_search; every read is logged and shown to the user.",
         "inputSchema": [
             "type": "object",
             "properties": ["id": ["type": "string", "description": "Entry id from hush_search."]],
@@ -179,7 +179,7 @@ func handle(_ message: [String: Any]) {
             "protocolVersion": version,
             "capabilities": ["tools": [String: Any]()],
             "serverInfo": ["name": "hush", "version": info],
-            "instructions": "Hush is the user's password manager. Use hush_search to find a login or secret, then hush_get to read it. Private entries are never returned.",
+            "instructions": "Hush is the user's password manager. Use hush_search to find a login, then hush_get for its username and 2FA code. You never get passwords: to log in, let the Hush browser extension fill the form (focus the field, ArrowDown, Enter). Private entries are never returned.",
         ]])
     case "ping":
         send(["jsonrpc": "2.0", "id": id, "result": [String: Any]()])

@@ -54,19 +54,30 @@ import Testing
         #expect(!v.vault.agentEntries.contains { $0.uuid == v.github })
     }
 
-    @Test func detailGivesCodeAndFieldsButNotTheSeed() throws {
-        let v = try vault()
+    @Test func detailGivesCodeButNeverPasswordsOrSeed() throws {
+        var v = try vault()
+        v.vault.updateEntry(v.github) { $0.set("Región", "eu-west-1") }
         let view = v.vault.agentView
         let entry = try #require(view.locate(v.github)?.entry)
         let detail = view.agentDetail(entry)
-        #expect(detail["password"] as? String == "s3creta")
+        #expect(detail["password"] == nil)
+        #expect(detail["has_password"] as? Bool == true)
         #expect((detail["totp"] as? String)?.count == 6)
-        let fields = try #require(detail["fields"] as? [String: String])
-        #expect(fields == ["API key": "ghp_123"])
+        #expect(detail["fields"] as? [String: String] == ["Región": "eu-west-1"])
+        #expect(detail["hidden_fields"] as? [String] == ["API key"])
+        #expect(!"\(detail)".contains("s3creta") && !"\(detail)".contains("ghp_123") && !"\(detail)".contains("JBSWY3DPEHPK3PXP"))
         // Al buscar no sale ningún secreto, solo los nombres de los campos.
         let summary = view.agentSummary(entry)
         #expect(summary["password"] == nil)
-        #expect(summary["fields"] as? [String] == ["API key"])
+        #expect(Set(summary["fields"] as? [String] ?? []) == ["API key", "Región"])
+    }
+
+    @Test func placeholdersDoNotRevealThePassword() throws {
+        var v = try vault()
+        v.vault.updateEntry(v.github) { $0.set(FieldKey.notes, "Clave: {PASSWORD}") }
+        let view = v.vault.agentView
+        let detail = view.agentDetail(try #require(view.locate(v.github)?.entry))
+        #expect(!"\(detail)".contains("s3creta"))
     }
 
     @Test func referencesDoNotRevealPrivateEntries() throws {
@@ -74,7 +85,9 @@ import Testing
         let bank = try #require(v.vault.locate(v.bank)?.entry)
         v.vault.updateEntry(v.github) { $0.set(FieldKey.password, FieldReference.make(field: "P", to: bank)) }
         let view = v.vault.agentView
-        let detail = view.agentDetail(try #require(view.locate(v.github)?.entry))
-        #expect(detail["password"] as? String != "1234")
+        v.vault.updateEntry(v.github) { $0.set("Nota", FieldReference.make(field: "P", to: bank)) }
+        let view2 = v.vault.agentView
+        let detail = view2.agentDetail(try #require(view2.locate(v.github)?.entry))
+        #expect(!"\(detail)".contains("1234"))
     }
 }

@@ -93,17 +93,26 @@ public extension Vault {
         return item
     }
 
-    /// La entrada completa para el agente (llámalo sobre `agentView`): usuario, contraseña, código 2FA del momento, notas y campos propios.
+    /// La entrada para el agente (llámalo sobre `agentView`): usuario, código 2FA del momento, notas y campos propios sin proteger.
+    /// La contraseña y los campos protegidos nunca se dan: el agente entra con el autorrelleno de la extensión, que la escribe
+    /// en la página sin que pase por él (ni por el historial del hilo).
     func agentDetail(_ entry: KDBX.Entry, now: Date = Date()) -> [String: Any] {
         var item = agentSummary(entry)
-        item["password"] = resolve(entry.string(FieldKey.password))
+        item["has_password"] = !entry.string(FieldKey.password).isEmpty
         if !entry.notes.isEmpty { item["notes"] = resolve(entry.notes) }
         if let totp = TOTP.from(entry) { item["totp"] = totp.code(at: now) }
         var fields: [String: String] = [:]
+        var secret: [String] = []
         for field in entry.strings where !AgentAccess.isInternalField(field.key) {
-            fields[field.key] = resolve(field.value.revealedString)
+            if entry.isProtected(field.key) { secret.append(field.key) } else { fields[field.key] = resolve(field.value.revealedString) }
         }
-        if !fields.isEmpty { item["fields"] = fields }
+        if !fields.isEmpty { item["fields"] = fields } else { item["fields"] = nil }
+        if !secret.isEmpty { item["hidden_fields"] = secret }
+        // Una nota o un campo con {PASSWORD} o una referencia la destaparía al resolverse: se tapa cualquier secreto que aparezca.
+        let secrets = ([entry.string(FieldKey.password)] + secret.map { entry.string($0) }).map { resolve($0) }.filter { $0.count >= 4 }
+        func scrub(_ text: String) -> String { secrets.reduce(text) { $0.replacingOccurrences(of: $1, with: "••••") } }
+        for key in ["username", "url", "notes"] { if let text = item[key] as? String { item[key] = scrub(text) } }
+        if let plain = item["fields"] as? [String: String] { item["fields"] = plain.mapValues(scrub) }
         return item
     }
 }

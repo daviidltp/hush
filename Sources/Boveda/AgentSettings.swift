@@ -16,7 +16,7 @@ struct AgentSettings: View {
                 Toggle("Dejar que los agentes usen tus contraseñas", isOn: $enabled)
                     .onChange(of: enabled) { Preferences.agentsEnabled = enabled }
             } footer: {
-                Text("Claude Code, Codex y otros agentes podrán buscar y leer tus contraseñas, códigos 2FA, notas y campos (claves de API, PIN…) mientras Hush esté desbloqueada. Cada agente nuevo necesita tu permiso una vez, con Touch ID o la contraseña del Mac.")
+                Text("Claude Code, Codex y otros agentes podrán buscar tus cuentas y ver el usuario y el código 2FA mientras Hush esté desbloqueada. Nunca ven las contraseñas: para entrar en una web usan el autorrelleno de la extensión. Cada agente nuevo necesita tu permiso una vez.")
                     .font(.ui(11)).foregroundStyle(Theme.textTertiary)
             }
 

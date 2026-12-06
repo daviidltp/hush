@@ -232,7 +232,7 @@ final class AgentBridge {
     private func approve(_ agent: Agent) async -> Bool {
         NSApp.activate()
         let context = LAContext()
-        let reason = L("dar a «\(agent.name)» acceso a tus contraseñas")
+        let reason = L("dar a «\(agent.name)» acceso a tus cuentas")
         return await withCheckedContinuation { continuation in
             context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in continuation.resume(returning: ok) }
         }
