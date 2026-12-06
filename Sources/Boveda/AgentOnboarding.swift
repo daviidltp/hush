@@ -179,7 +179,7 @@ struct AgentOnboarding: View {
                     card(tint: Theme.green, tag: "hush_secret", title: "Usa claves en la Terminal", text: "Hush se la pasa una sola vez a la orden que la necesita.") { TerminalArt() }
                 }
                 GridRow {
-                    card(tint: Theme.red, tag: nil, title: "Touch ID en cada uso", text: "Vale 10 minutos para esa cuenta.") { TouchIDArt() }
+                    card(tint: Theme.red, tag: nil, title: "Con tu Touch ID", text: "Al usar una cuenta. Dura 10 minutos.") { TouchIDArt() }
                     card(tint: Theme.amber, tag: nil, title: "Lo privado, oculto", text: "Clic derecho → «Ocultar a los agentes».") { HideArt() }
                 }
             }

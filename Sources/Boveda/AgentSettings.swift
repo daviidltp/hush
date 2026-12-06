@@ -14,7 +14,7 @@ struct AgentSettings: View {
         SettingsPage(title: L("Agentes")) {
             SettingsSection {
                 SettingsToggle("Dejar que los agentes usen tus contraseñas",
-                               detail: "Buscan tus cuentas y las usan sin verlas mientras Hush esté desbloqueada. Cada uso pide Touch ID.",
+                               detail: "Buscan tus cuentas y las usan sin verlas mientras Hush esté desbloqueada. Piden Touch ID y el permiso dura 10 minutos por cuenta.",
                                isOn: $enabled)
                 SettingsRow("Cómo funciona", detail: "Web, Terminal, Touch ID y lo privado, en cuatro tarjetas.") {
                     Button("Ver") { onboarding = true }
