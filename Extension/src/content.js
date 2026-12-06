@@ -1,10 +1,14 @@
 // Hush en la página: detecta los campos de inicio de sesión y pone el icono de Hush dentro del campo,
 // a la derecha. Al enfocar un campo de login vacío se abre sola la lista con tus cuentas de esta web
 // (también al pulsar el icono o con ↓); Esc la aparta para ese campo. El icono y la lista van en un Shadow DOM cerrado.
+// En los formularios de pago y de datos personales (forms.js dice qué pide cada campo) la misma lista ofrece
+// tus tarjetas o tus identidades. Una tarjeta solo en https y en la página principal o en el marco de una pasarela de pago.
 (() => {
   if (window.__hushLoaded) return;
   window.__hushLoaded = true;
   const api = globalThis.browser ?? globalThis.chrome;
+  const forms = globalThis.__hushForms;
+  const inFrame = window !== window.top;
 
   const USER_HINT = /user|email|e-mail|mail|login|log-in|signin|sign-in|account|usuario|correo|identifier|nif|dni|cuenta|phone|tel[eé]fono|m[oó]vil/i;
   const NOT_LOGIN = /search|buscar|query|coupon|cupon|captcha|otp|totp|one-time|code|codigo|código|newsletter|subscribe|suscri/i;
@@ -132,11 +136,115 @@
     return inputs(document).find(isPassword) || inputs(document).find(isUsername) || null;
   }
 
+  // ---------- Formularios de pago y de datos personales ----------
+
+  const controls = (scope) => [...(scope || document).querySelectorAll("input, select, textarea")].filter(visible);
+
+  /// Lo que forms.js necesita saber de un campo (también el texto de sus etiquetas).
+  function describe(el) {
+    const labels = [...(el.labels || [])].map((label) => label.textContent);
+    const labelledBy = (el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean)
+      .map((id) => el.getRootNode().getElementById?.(id)?.textContent);
+    return {
+      tag: el.tagName.toLowerCase(),
+      type: el instanceof HTMLSelectElement ? "select" : el instanceof HTMLTextAreaElement ? "textarea" : (el.getAttribute("type") || "text"),
+      autocomplete: el.getAttribute("autocomplete") || "",
+      name: el.name || "", id: el.id || "", placeholder: el.placeholder || "",
+      label: [...labels, ...labelledBy, el.title].filter(Boolean).join(" ").slice(0, 200),
+      aria: el.getAttribute("aria-label") || "",
+      maxLength: el.maxLength > 0 ? el.maxLength : 0,
+    };
+  }
+
+  /// Marco de una pasarela de pago (el número de la tarjeta suele ir ahí y no en la web de la tienda).
+  const isGatewayFrame = () => inFrame && forms?.isPaymentHost(location.hostname);
+  /// En la página: si incrusta una pasarela, el titular suelto ya es parte de un pago.
+  const hasGatewayFrame = () => [...document.querySelectorAll("iframe[src]")].some((frame) => {
+    try { return forms.isPaymentHost(new URL(frame.src, location.href).hostname); } catch { return false; }
+  });
+
+  /// Qué pide el campo en su formulario: { kind: "card" | "identity", field }, o null si no es de esos.
+  function formInfo(el) {
+    if (!forms || !(el instanceof HTMLInputElement) || !visible(el)) return null;
+    const list = controls(scopeOf(el));
+    const index = list.indexOf(el);
+    if (index < 0) return null;
+    const cardContext = isGatewayFrame() || (!inFrame && hasGatewayFrame());
+    const own = forms.classifyScope(list.map(describe), { cardContext })[index];
+    if (!own) return null;
+    // Tarjetas: nunca sin cifrar; en un marco, solo en el de una pasarela y con sitio para la lista.
+    if (own.kind === "card" && (location.protocol !== "https:" || (inFrame && !(isGatewayFrame() && roomForMenu())))) return null;
+    // Identidades: solo en la página principal.
+    if (own.kind === "identity" && inFrame) return null;
+    return own;
+  }
+
+  const roomForMenu = () => window.innerHeight >= 220 && window.innerWidth >= 300;
+
+  /// Qué ofrece la lista en este campo: cuentas, tarjetas, identidades o nada.
+  function fieldMode(el) {
+    if (!(el instanceof HTMLInputElement)) return null;
+    const form = formInfo(el);
+    if (form) return form.kind;
+    return isLoginField(el) ? "login" : null;
+  }
+
+  function setSelect(el, value) {
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set;
+    setter.call(el, value);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  /// Rellena los campos del tipo elegido en el formulario del campo (o en el primero que haya, si no hay campo).
+  let fillingUntil = 0;
+  function fillForm(field, kind, values, cardContext = false) {
+    let anchor = field?.isConnected ? field : null;
+    const classified = (scope) => {
+      const list = controls(scope);
+      return { list, kinds: forms.classifyScope(list.map(describe), { cardContext: cardContext || isGatewayFrame() || hasGatewayFrame() }) };
+    };
+    if (!anchor) {
+      const all = classified(document);
+      anchor = all.list.find((control, i) => control instanceof HTMLInputElement && all.kinds[i]?.kind === kind) || null;
+    }
+    if (!anchor) return;
+    const { list, kinds } = classified(scopeOf(anchor));
+    const present = new Set(kinds.filter((k) => k?.kind === kind).map((k) => k.field));
+    const options = { fullName: !present.has("family-name"), noLine2: !present.has("address-line2"), hasNumber: present.has("address-number") };
+    fillingUntil = performance.now() + 800; // los focos de rellenar no abren la lista
+    list.forEach((control, i) => {
+      const k = kinds[i];
+      if (!k || k.kind !== kind) return;
+      if (control instanceof HTMLSelectElement) {
+        const value = forms.optionFor(k.field, values, [...control.options].map((o) => ({ value: o.value, text: o.textContent })));
+        if (value != null) setSelect(control, value);
+      } else {
+        const value = forms.valueFor(k.field, values, describe(control), options);
+        if (value) setValue(control, value);
+      }
+    });
+    anchor.focus({ preventScroll: true });
+  }
+
+  // Marco de pasarela con campos de tarjeta: se avisa para recibir los datos cuando elijas la tarjeta en otro marco
+  // (Stripe, por ejemplo, pone el número, la caducidad y el CVV cada uno en su iframe).
+  if (isGatewayFrame() && location.protocol === "https:") {
+    const announce = () => {
+      const list = controls(document);
+      if (forms.classifyScope(list.map(describe), { cardContext: true }).some((k) => k?.kind === "card")) {
+        api.runtime.sendMessage({ type: "card-frame" }).catch(() => {});
+      }
+    };
+    setTimeout(announce, 500);
+    setTimeout(announce, 2500);
+  }
+
   function setValue(el, value) {
     if (!el || value == null) return;
     el.focus({ preventScroll: true });
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
-    setter.call(el, value);
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value);
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
   }
@@ -157,7 +265,8 @@
   let badgeHost = null; // icono dentro del campo
   let badgeField = null;
   let current = null; // campo al que se refiere la lista
-  let entries = null; // cuentas de esta web
+  let entries = null; // cuentas de esta web (o tarjetas o identidades, según `mode`)
+  let mode = "login"; // qué ofrece la lista: "login", "card" o "identity"
   let siteIconURL = null; // favicon de la pestaña (lo da background.js)
   let locked = false;
   let highlighted = -1;
@@ -166,17 +275,30 @@
   let lockedOffered = false; // bloqueada: el aviso se abre solo una vez por página
 
   let loading = null; // petición en curso: el foco y el clic del mismo gesto comparten la misma
+  let loadingMode = null;
   function loadEntries() {
     // Se pregunta en cada foco: Hush puede haberse bloqueado o desbloqueado entretanto, y el icono lo enseña.
-    loading ??= (async () => {
-      const reply = await api.runtime.sendMessage({ type: "list" }).catch(() => ({ error: "offline" }));
+    if (loading && loadingMode === mode) return loading;
+    const kind = (loadingMode = mode);
+    const request = kind === "login" ? { type: "list" } : { type: "forms-list", kind };
+    const promise = (async () => {
+      const reply = await api.runtime.sendMessage(request).catch(() => ({ error: "offline" }));
+      if (kind !== mode) return; // has pasado a otro tipo de campo mientras Hush contestaba
       locked = !!reply.locked;
       entries = reply.entries || [];
       if (reply.icon) siteIconURL = reply.icon;
       if (reply.error) entries = null; // sin emparejar o sin Hush: se vuelve a intentar en otro foco
       paintBadge();
-    })().finally(() => { loading = null; });
+    })().finally(() => { if (loading === promise) loading = null; });
+    loading = promise;
     return loading;
+  }
+
+  /// Cambia lo que ofrece la lista según el campo enfocado.
+  function setMode(next) {
+    if (next === mode) return;
+    mode = next;
+    entries = null;
   }
 
   function ensureHost() {
@@ -230,6 +352,18 @@
       .key svg { width: 13px; height: 13px; }
       .row.on .key { display: flex; }
       .more { padding: 6px 8px 4px; color: var(--text-3); font-size: 12px; }
+      /* Tarjeta: la marca de la red sobre blanco, como los logos. Identidad: las iniciales en un círculo. */
+      .tile.card { background: #ffffff; color: #1f1f1f; }
+      .tile.card svg { width: 20px; height: 20px; }
+      .brand { font: 800 11px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; letter-spacing: .2px; }
+      .brand.visa { color: #1a1f71; font-style: italic; font-size: 12px; }
+      .brand.amex { color: #016fd0; font-size: 10px; }
+      .brand.other { color: #1f1f1f; font-size: 8px; text-transform: uppercase; }
+      .mc { display: flex; }
+      .mc i { width: 14px; height: 14px; border-radius: 50%; background: #eb001b; display: block; }
+      .mc i + i { margin-left: -6px; background: #f79e1b; opacity: .92; }
+      .tile.person { border-radius: 50%; font-size: 13px; letter-spacing: .3px; }
+      .digits { font-variant-numeric: tabular-nums; letter-spacing: .5px; }
       /* Bloqueada, como Bitwarden: una frase, una línea y la acción en azul (Theme.blue). */
       .lockmsg { padding: 8px 10px 10px; color: var(--text-2); font-size: 14px; }
       .divider { height: 1px; margin: 0 4px 4px; background: var(--border); }
@@ -329,26 +463,51 @@
     const menu = shadow.querySelector(".menu");
     menu.textContent = "";
     if (locked) {
-      // Bloqueada, como Bitwarden: lo dice en una frase y debajo, tras una línea, la acción de desbloquear.
+      // Bloqueada: lo dice en una frase y debajo, tras una línea, la acción de desbloquear.
       const button = el("button", "unlock" + (highlighted === 0 ? " on" : ""));
       button.type = "button";
       button.innerHTML = UNLOCK_ICON;
       button.append("Desbloquear Hush");
       onTrustedClick(button, unlockAndWait);
-      menu.append(el("div", "lockmsg", "Desbloquea Hush para ver tus cuentas de esta web."), el("div", "divider"), button);
+      const what = { login: "tus cuentas de esta web", card: "tus tarjetas", identity: "tus identidades" }[mode];
+      menu.append(el("div", "lockmsg", `Desbloquea Hush para ver ${what}.`), el("div", "divider"), button);
     } else {
       menu.append(header());
       entries.slice(0, MAX_ROWS).forEach((entry, index) => menu.append(row(entry, index)));
       if (entries.length > MAX_ROWS) {
         const rest = entries.length - MAX_ROWS;
-        menu.append(el("div", "more", `${rest} ${rest === 1 ? "cuenta más" : "cuentas más"} en la ventanita de Hush`));
+        const [one, many] = { login: ["cuenta más", "cuentas más"], card: ["tarjeta más", "tarjetas más"], identity: ["identidad más", "identidades más"] }[mode];
+        menu.append(el("div", "more", `${rest} ${rest === 1 ? one : many} en Hush`));
       }
     }
 
     place();
   }
 
+  const CARD_ICON = SVG('<rect x="1.5" y="3.5" width="13" height="9" rx="1.8"/><path d="M1.5 6.5h13M4 10h3"/>');
+
+  /// Tarjeta: la marca de su red (Visa, Mastercard, AMEX…) o un icono de tarjeta.
+  function cardTile(entry) {
+    const node = el("span", "tile card");
+    if (entry.brand === "mastercard" || entry.brand === "maestro") {
+      const mark = el("span", "mc");
+      mark.append(el("i"), el("i"));
+      node.append(mark);
+    } else if (entry.brand === "visa") node.append(el("span", "brand visa", "VISA"));
+    else if (entry.brand === "amex") node.append(el("span", "brand amex", "AMEX"));
+    else if (entry.brandName) node.append(el("span", "brand other", entry.brandName.split(" ")[0]));
+    else node.innerHTML = CARD_ICON;
+    return node;
+  }
+
+  /// Identidad: las iniciales de la persona.
+  function personTile(entry) {
+    const words = (entry.name || entry.title || "").split(/\s+/).filter((word) => /\p{L}/u.test(word.charAt(0)));
+    return el("span", "tile person", words.slice(0, 2).map((word) => word.charAt(0).toUpperCase()).join("") || "•");
+  }
+
   function row(entry, index) {
+    if (mode !== "login") return formRow(entry, index);
     const title = entry.title || "Sin título";
     // Cuenta de una web asociada (live.com con una de microsoft.com): Hush dice de qué web es, y se ve antes de elegirla.
     const subtitle = (entry.user || "Sin usuario") + (entry.via ? ` · ${entry.via}` : "");
@@ -362,6 +521,27 @@
     const key = el("span", "key");
     key.innerHTML = RETURN_ICON;
     button.append(tile(entry), text, key);
+    onTrustedClick(button, () => choose(entry));
+    return button;
+  }
+
+  /// Fila de una tarjeta («Visa •••• 4242») o de una identidad (su nombre o su correo).
+  function formRow(entry, index) {
+    const title = entry.title || "Sin título";
+    const card = mode === "card";
+    const subtitle = card
+      ? [entry.brandName, entry.last4 ? `•••• ${entry.last4}` : ""].filter(Boolean).join(" ") || "Tarjeta"
+      : entry.subtitle || "Identidad";
+    const button = el("button", "row" + (index === highlighted ? " on" : ""));
+    button.type = "button";
+    button.setAttribute("role", "option");
+    button.setAttribute("aria-selected", String(index === highlighted));
+    button.setAttribute("aria-label", `Rellenar con ${title}, ${subtitle}`);
+    const text = el("span", "text");
+    text.append(el("div", "title", title), el("div", "user" + (card ? " digits" : ""), subtitle));
+    const key = el("span", "key");
+    key.innerHTML = RETURN_ICON;
+    button.append(card ? cardTile(entry) : personTile(entry), text, key);
     onTrustedClick(button, () => choose(entry));
     return button;
   }
@@ -389,6 +569,13 @@
   async function choose(entry) {
     const field = current;
     hide();
+    if (mode !== "login") {
+      // Los datos completos (el número, el CVV) solo llegan ahora, al elegirla.
+      const kind = mode;
+      const reply = await api.runtime.sendMessage({ type: "forms-fill", kind, uuid: entry.uuid, vault: entry.vault }).catch(() => null);
+      if (reply?.values) fillForm(field, kind, reply.values);
+      return;
+    }
     const reply = await api.runtime.sendMessage({ type: "fill", uuid: entry.uuid, vault: entry.vault }).catch(() => null);
     if (reply && !reply.error) fill(field, reply.user, reply.password);
   }
@@ -432,6 +619,7 @@
   /// Campo donde va el icono: el de usuario del formulario (o la contraseña si no hay usuario),
   /// para no chocar con el ojo de «mostrar contraseña» que muchas webs ponen a la derecha.
   function badgeTarget(field) {
+    if (mode !== "login") return field; // tarjetas e identidades: en el campo que tienes delante
     const { user, password } = pair(field);
     return user && visible(user) ? user : password;
   }
@@ -465,7 +653,7 @@
     badgeButton.addEventListener("click", (event) => {
       if (!event.isTrusted || !badgeField) return;
       if (isOpen()) return hide();
-      const field = focusedInput() && isLoginField(focusedInput()) ? focusedInput() : badgeField;
+      const field = focusedInput() && fieldMode(focusedInput()) === mode ? focusedInput() : badgeField;
       dismissed.delete(field);
       field.focus({ preventScroll: true });
       show(field);
@@ -475,7 +663,8 @@
   function paintBadge() {
     if (!badgeButton) return;
     badgeButton.classList.toggle("locked", locked);
-    const label = locked ? "Hush está bloqueada: pulsa para desbloquear" : "Rellenar con Hush";
+    const label = locked ? "Hush está bloqueada: pulsa para desbloquear"
+      : { login: "Rellenar con Hush", card: "Rellenar la tarjeta con Hush", identity: "Rellenar tus datos con Hush" }[mode];
     badgeButton.title = label;
     badgeButton.setAttribute("aria-label", label);
   }
@@ -525,9 +714,14 @@
   /// Al enfocar un campo de login: el icono siempre y, si es claramente un inicio de sesión y está vacío, la lista.
   async function offer(field) {
     if (!(await showBadge(field))) return;
-    // Un usuario ya escrito (o que recuerda la web) no impide abrirla; una contraseña escrita, sí.
-    if (isOpen() || focusedInput() !== field || dismissed.has(field) || (isPassword(field) && field.value)) return;
-    if (!isClearLogin(field)) return watchForm(field);
+    if (isOpen() || focusedInput() !== field || dismissed.has(field)) return;
+    if (mode === "login") {
+      // Un usuario ya escrito (o que recuerda la web) no impide abrirla; una contraseña escrita, sí.
+      if (isPassword(field) && field.value) return;
+      if (!isClearLogin(field)) return watchForm(field);
+    } else if (field.value) {
+      return; // tarjetas e identidades: sola, solo en un campo vacío; si no, con el icono o ↓
+    }
     if (locked) {
       if (lockedOffered) return; // bloqueada, el aviso se abre solo una vez; luego, con el icono
       lockedOffered = true;
@@ -557,8 +751,10 @@
   /// quitan «readonly» al enfocar o enseñan el formulario con una animación.
   function check(field, attempt = 0) {
     if (focusedInput() !== field) return;
-    if (isLoginField(field)) {
+    const kind = fieldMode(field);
+    if (kind) {
       if (current && current !== field) hide();
+      setMode(kind);
       offer(field);
     } else if (attempt < 2 && field.isConnected) {
       setTimeout(() => check(field, attempt + 1), attempt === 0 ? 150 : 400);
@@ -569,6 +765,7 @@
 
   document.addEventListener("focusin", (event) => {
     if (!event.isTrusted || event.target === host || event.target === badgeHost) return;
+    if (performance.now() < fillingUntil) return; // Hush pasando por los campos al rellenar
     const field = event.composedPath()[0];
     if (current && current !== field) hide();
     watcher?.disconnect();
@@ -595,8 +792,10 @@
   document.addEventListener("click", (event) => {
     if (!event.isTrusted) return;
     const field = event.composedPath()[0];
-    if (!(field instanceof HTMLInputElement) || field !== focusedInput() || !isLoginField(field)) return;
-    if (field === focusedBeforeClick && !isOpen() && badgeField && isClearLogin(field)) {
+    if (!(field instanceof HTMLInputElement) || field !== focusedInput()) return;
+    const kind = fieldMode(field);
+    if (!kind || kind !== mode) return;
+    if (field === focusedBeforeClick && !isOpen() && badgeField && (kind !== "login" || isClearLogin(field))) {
       dismissed.delete(field);
       show(field);
     } else if (!badgeField) {
@@ -623,7 +822,7 @@
     }
     const target = event.composedPath()[0];
     if (!isOpen() && event.key === "ArrowDown" && !event.altKey && badgeField && target instanceof HTMLInputElement
-        && isLoginField(target) && badgeHost?.style.display !== "none") {
+        && fieldMode(target) === mode && badgeHost?.style.display !== "none") {
       event.preventDefault();
       dismissed.delete(target);
       show(target).then(() => {
@@ -670,6 +869,13 @@
 
   // Relleno pedido desde la ventanita o con ⇧⌘L.
   api.runtime.onMessage.addListener((message) => {
+    // La tarjeta elegida en otro marco de esta pestaña (la página o el marco de la pasarela de pago).
+    if (message?.type === "hush-fill-form") {
+      if (message.origin !== location.origin || message.kind !== "card" || location.protocol !== "https:") return;
+      const active = focusedInput();
+      fillForm(active && formInfo(active)?.kind === "card" ? active : null, "card", message.values || {}, true);
+      return;
+    }
     if (message?.type !== "hush-fill") return;
     // Solo la página para la que se pidió: si la pestaña ha cambiado de web entretanto, no se rellena.
     if (message.origin !== location.origin) return;

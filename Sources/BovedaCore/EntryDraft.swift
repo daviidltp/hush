@@ -19,8 +19,8 @@ public struct EntryDraft: Identifiable {
     public var expiryDate: Date
     public var customFields: [CustomField]
     public var kind: EntryKind
-    /// Datos de la tarjeta (número, titular, caducidad, CVV, PIN).
-    public var card: [String: String]
+    /// Campos propios del tipo: los de la tarjeta (número, titular, caducidad, CVV, PIN) o los de la identidad.
+    public var details: [String: String]
 
     public struct CustomField: Identifiable, Equatable {
         public let id = UUID()
@@ -49,9 +49,9 @@ public struct EntryDraft: Identifiable {
         expires = entry.times?.expires ?? false
         expiryDate = entry.times?.expiryTime ?? Calendar.current.date(byAdding: .month, value: 6, to: Date())!
         kind = entry.kind
-        card = [:]
-        for key in CardField.all { card[key] = entry.string(key) }
-        let hidden: Set<String> = entry.kind == .card ? Set(CardField.all) : []
+        details = [:]
+        for key in CardField.all + IdentityField.all { details[key] = entry.string(key) }
+        let hidden = Set(entry.kind.fieldKeys)
         customFields = entry.customFields.filter { !hidden.contains($0.key) }
             .map { CustomField(key: $0.key, value: $0.value.revealedString, protected: entry.isProtected($0.key)) }
     }
@@ -60,13 +60,13 @@ public struct EntryDraft: Identifiable {
 
     public var customKeysAreValid: Bool {
         let keys = customFields.map { $0.key.trimmingCharacters(in: .whitespaces) }
-        let reserved = FieldKey.standard.union(TOTP.fieldKeys).union(kind == .card ? Set(CardField.all) : [])
+        let reserved = FieldKey.standard.union(TOTP.fieldKeys).union(kind.fieldKeys)
         return !keys.contains("") && Set(keys).count == keys.count && keys.allSatisfy { !reserved.contains($0) }
     }
 
     public func apply(to base: KDBX.Entry) -> KDBX.Entry {
         var entry = base
-        entry.set(FieldKey.title, title.trimmingCharacters(in: .whitespaces).isEmpty ? L("Sin título") : title)
+        entry.set(FieldKey.title, title.trimmingCharacters(in: .whitespaces).isEmpty ? defaultTitle : title)
         entry.set(FieldKey.userName, userName)
         entry.set(FieldKey.password, password, protected: true)
         entry.set(FieldKey.url, url.trimmingCharacters(in: .whitespaces))
@@ -87,13 +87,11 @@ public struct EntryDraft: Identifiable {
         }
 
         var keep = Set(customFields.map { $0.key.trimmingCharacters(in: .whitespaces) })
-        if kind == .card {
-            for key in CardField.all {
-                let value = (card[key] ?? "").trimmingCharacters(in: .whitespaces)
-                if value.isEmpty { continue }
-                keep.insert(key)
-                entry.set(key, value, protected: CardField.secret.contains(key))
-            }
+        for key in kind.fieldKeys {
+            let value = (details[key] ?? "").trimmingCharacters(in: .whitespaces)
+            if value.isEmpty { continue }
+            keep.insert(key)
+            entry.set(key, value, protected: kind.secretKeys.contains(key))
         }
         for field in entry.customFields where !keep.contains(field.key) { entry.remove(field.key) }
         for field in customFields { entry.set(field.key.trimmingCharacters(in: .whitespaces), field.value, protected: field.protected) }
@@ -107,6 +105,16 @@ public struct EntryDraft: Identifiable {
         times.expiryTime = expires ? expiryDate : times.expiryTime
         entry.times = times
         return entry
+    }
+
+    /// Sin título: una identidad se llama como la persona; el resto, «Sin título».
+    private var defaultTitle: String {
+        if kind == .identity {
+            let name = [IdentityField.firstName, IdentityField.lastName].map { (details[$0] ?? "").trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }.joined(separator: " ")
+            if !name.isEmpty { return name }
+        }
+        return L("Sin título")
     }
 
     private static func percent(_ text: String) -> String {

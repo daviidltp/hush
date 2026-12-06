@@ -265,6 +265,21 @@ final class BrowserBridge {
             }) { vault, entry in BrowserMatch.matches(page: page, entry: entry, related: related, resolve: { vault.resolve($0) }) }]
         case "all":
             return ["entries": entries(in: model) { _, _ in true }]
+        // Tarjetas e identidades para los formularios de pago y de datos personales: sin ningún dato
+        // secreto (de la tarjeta, solo la marca y las cuatro últimas cifras).
+        case "cards", "identities":
+            return ["entries": formEntries(type == "cards" ? .card : .identity, in: model)]
+        case "fill-card", "fill-identity":
+            // Los datos completos (número, CVV) solo salen al elegir la tarjeta en la lista.
+            let kind: EntryKind = type == "fill-card" ? .card : .identity
+            guard let (vault, entry) = locate(message, in: model, kind: kind) else { return ["error": "not-found"] }
+            let page = (message["url"] as? String ?? "").lowercased()
+            // Una tarjeta nunca se escribe en una página sin cifrar.
+            if kind == .card, !page.hasPrefix("https://") { return ["error": "insecure-page"] }
+            model.noteActivity()
+            AppModel.markUsed(entry.uuid, in: vault.url)
+            let resolve: (String) -> String = { vault.resolve($0) }
+            return ["values": kind == .card ? FormFill.card(entry, resolve: resolve) : FormFill.identity(entry, resolve: resolve)]
         case "search":
             let terms = (message["query"] as? String ?? "").lowercased().split(separator: " ").map(String.init)
             guard !terms.isEmpty else { return ["entries": []] }
@@ -363,6 +378,33 @@ final class BrowserBridge {
         }.map(\.item)
     }
 
+    /// Tarjetas o identidades de las bases abiertas, las usadas hace poco primero.
+    private func formEntries(_ kind: EntryKind, in model: AppModel) -> [[String: Any]] {
+        let recent = AppModel.recentEntryKeys
+        var found: [(rank: Int, title: String, item: [String: Any])] = []
+        for vault in model.openVaults {
+            let resolve: (String) -> String = { vault.resolve($0) }
+            for (entry, _) in Self.entriesWithFolder(vault.root, excluding: vault.excludedFromBrowsing) where entry.kind == kind {
+                let rank = recent.firstIndex(of: AppModel.recentKey(entry.uuid, in: vault.url)) ?? Int.max
+                let title = entry.title.isEmpty ? L("Sin título") : entry.title
+                var item: [String: Any] = ["uuid": entry.uuid.uuidString, "vault": vault.url.path, "vaultName": vault.name, "title": title]
+                if kind == .card {
+                    let summary = FormFill.cardSummary(entry, resolve: resolve)
+                    item["last4"] = summary.last4
+                    item["brand"] = summary.brand?.rawValue ?? ""
+                    item["brandName"] = summary.brand?.name ?? ""
+                } else {
+                    item["name"] = FormFill.fullName(entry, resolve: resolve)
+                    item["subtitle"] = entry.identitySubtitle(resolve: resolve)
+                }
+                found.append((rank, title, item))
+            }
+        }
+        return found.sorted { a, b in
+            a.rank != b.rank ? a.rank < b.rank : a.title.localizedStandardCompare(b.title) == .orderedAscending
+        }.map(\.item)
+    }
+
     /// Como `allEntries`, con la carpeta de cada entrada («Correo/Trabajo»; vacía en la raíz).
     private static func entriesWithFolder(_ group: KDBX.Group, excluding excluded: Set<UUID>, path: [String] = []) -> [(KDBX.Entry, String)] {
         guard !excluded.contains(group.uuid) else { return [] }
@@ -371,10 +413,10 @@ final class BrowserBridge {
             + group.groups.flatMap { entriesWithFolder($0, excluding: excluded, path: path + [$0.displayName]) }
     }
 
-    private func locate(_ message: [String: Any], in model: AppModel) -> (Vault, KDBX.Entry)? {
+    private func locate(_ message: [String: Any], in model: AppModel, kind: EntryKind = .login) -> (Vault, KDBX.Entry)? {
         guard let text = message["uuid"] as? String, let id = UUID(uuidString: text), let path = message["vault"] as? String,
               let vault = model.openVaults.first(where: { $0.url.path == path }),
-              let entry = vault.locate(id)?.entry, entry.kind == .login, !vault.isInRecycleBin(id) else { return nil }
+              let entry = vault.locate(id)?.entry, entry.kind == kind, !vault.isInRecycleBin(id) else { return nil }
         return (vault, entry)
     }
 }
