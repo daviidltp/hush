@@ -123,6 +123,10 @@ button:focus-visible { outline: 2px solid var(--border-strong); outline-offset: 
   font-size: 14px;
 }
 
+/* Con el logo de la web: fondo claro para que se vea cualquier logo. */
+.badge:has(img) { background: #ffffff; overflow: hidden; }
+.badge img.logo { width: 24px; height: 24px; object-fit: contain; display: block; }
+
 .text { flex: 1; min-width: 0; }
 .title, .user { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .title { font-weight: 600; }
