@@ -60,6 +60,8 @@ import Testing
         // Hosts concretos de la lista: valen ellos, no todo su dominio.
         #expect(BrowserMatch.matches(page: "https://id.atlassian.com/login", entryURL: "https://trello.com", related: true))
         #expect(!BrowserMatch.matches(page: "https://evil.atlassian.com/login", entryURL: "https://trello.com", related: true))
+        // Reglas con «www.» en la lista.
+        #expect(BrowserMatch.matches(page: "https://login.seek.com/", entryURL: "https://www.seek.com.au", related: true))
         // Webs sin relación siguen fuera.
         #expect(!BrowserMatch.matches(page: "https://evil.com/", entryURL: "https://microsoft.com", related: true))
         #expect(!BrowserMatch.matches(page: "https://microsoft.com.evil.com/", entryURL: "https://microsoft.com", related: true))

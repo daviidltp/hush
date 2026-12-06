@@ -120,8 +120,10 @@ enum RelatedSites {
     /// ¿Una cuenta guardada para `entry` sirve en `page`? Se mira el host y su dominio registrable de cada lado,
     /// porque la lista trae algunos hosts concretos (id.atlassian.com) que no valen para todo su dominio.
     static func shareAccount(entry: [String], page: [String]) -> Bool {
-        let hosts = entry.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 }
-        let pages = Set(page.map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 })
+        // Con y sin «www.»: la lista trae reglas de las dos formas (www.seek.com.au, login.seek.com).
+        let variants = { (host: String) in host.hasPrefix("www.") ? [host, String(host.dropFirst(4))] : [host] }
+        let hosts = entry.flatMap(variants)
+        let pages = Set(page.flatMap(variants))
         return hosts.contains { !(groups[$0] ?? []).isDisjoint(with: pages) || !(directed[$0] ?? []).isDisjoint(with: pages) }
     }
 }

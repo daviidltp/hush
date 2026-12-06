@@ -334,7 +334,13 @@
 
   function row(entry, index) {
     const title = entry.title || "Sin título";
-    const subtitle = entry.user || "Sin usuario";
+    // Cuenta de una web asociada (live.com con una de microsoft.com): se ve de qué web es antes de elegirla.
+    let subtitle = entry.user || "Sin usuario";
+    if (entry.url && !sameSite(entry.url)) {
+      try {
+        subtitle += ` · ${new URL(entry.url.includes("://") ? entry.url : `https://${entry.url}`).hostname.replace(/^www\./, "")}`;
+      } catch {}
+    }
     const button = el("button", "row" + (index === highlighted ? " on" : ""));
     button.type = "button";
     button.setAttribute("role", "option");
