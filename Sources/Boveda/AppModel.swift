@@ -1230,8 +1230,10 @@ final class AppModel {
         NSWorkspace.shared.open(url)
     }
 
-    func newEntry(_ kind: EntryKind = .login) {
+    /// Sin tipo, usa el de la categoría abierta (Tarjetas, Notas seguras…) o una contraseña.
+    func newEntry(_ kind: EntryKind? = nil) {
         guard let group = targetGroupID else { return }
+        let kind: EntryKind = kind ?? { if case let .kind(current) = sidebar { return current }; return .login }()
         var entry = KDBX.Entry.make(title: "")
         entry.setKind(kind)
         var draft = EntryDraft(entry: entry, groupID: group, isNew: true)
@@ -1298,7 +1300,11 @@ final class AppModel {
         guard let parent = parent ?? vault?.root.uuid else { return }
         var created: UUID?
         mutate { created = $0.addGroup(named: name, to: parent) }
-        if let created { sidebar = .group(created) }
+        if let created {
+            // Que se vea: si la sección Grupos estaba plegada, se despliega.
+            UserDefaults.standard.set(false, forKey: "sidebarCollapsed.grupos")
+            sidebar = .group(created)
+        }
     }
 
     func renameGroup(_ id: UUID, to name: String) { mutate { $0.renameGroup(id, to: name) } }
