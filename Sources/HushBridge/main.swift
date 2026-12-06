@@ -71,7 +71,33 @@ func frame(_ object: [String: Any]) -> Data {
 
 signal(SIGPIPE, SIG_IGN)
 
-guard let sock = connectOrLaunch() else {
+/// Lee un mensaje entero de la extensión (4 bytes de longitud y el cuerpo) para reenviarlo tal cual.
+func readFrame(_ fd: Int32) -> Data? {
+    var header = [UInt8](repeating: 0, count: 4)
+    var got = 0
+    while got < 4 {
+        let n = header.withUnsafeMutableBytes { read(fd, $0.baseAddress! + got, 4 - got) }
+        if n <= 0 { return nil }
+        got += n
+    }
+    let length = Int(UInt32(header[0]) | UInt32(header[1]) << 8 | UInt32(header[2]) << 16 | UInt32(header[3]) << 24)
+    guard length < 1_048_576 else { return nil }
+    var body = [UInt8](repeating: 0, count: length)
+    got = 0
+    while got < length {
+        let n = body.withUnsafeMutableBytes { read(fd, $0.baseAddress! + got, length - got) }
+        if n <= 0 { return nil }
+        got += n
+    }
+    return Data(header + body)
+}
+
+// El primer mensaje dice si se puede abrir Hush: al reconectarse sola (tras reiniciar Hush), la extensión no la abre
+// si la has cerrado tú.
+guard let first = readFrame(STDIN_FILENO) else { exit(0) }
+let reconnecting = (try? JSONSerialization.jsonObject(with: first.dropFirst(4)) as? [String: Any])?["type"] as? String == "_reconnect"
+
+guard let sock = reconnecting ? connectSocket() : connectOrLaunch() else {
     // Sin Hush: se avisa a la extensión y se sale.
     let reply = frame(["error": "offline"])
     reply.withUnsafeBytes { _ = writeAll(STDOUT_FILENO, $0.baseAddress!, $0.count) }
@@ -80,6 +106,7 @@ guard let sock = connectOrLaunch() else {
 
 let hello = frame(["type": "_bridge", "browser": browserName(), "origin": CommandLine.arguments.dropFirst().first ?? ""])
 hello.withUnsafeBytes { _ = writeAll(sock, $0.baseAddress!, $0.count) }
+first.withUnsafeBytes { _ = writeAll(sock, $0.baseAddress!, $0.count) }
 
 /// Copia bytes de un descriptor a otro hasta que uno se cierre; entonces termina el puente.
 func pump(from source: Int32, to target: Int32) -> Never {

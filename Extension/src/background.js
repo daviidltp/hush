@@ -10,6 +10,7 @@ const pending = new Map();
 function connect() {
   port = api.runtime.connectNative(HOST);
   port.onMessage.addListener((message) => {
+    if (!message.error) retryDelay = 2000;
     // Hush pide rellenar en nombre de un agente (Claude Code, Codex…): ver agentFill.
     if (message.push === "agent-fill") {
       agentFill(message);
@@ -26,8 +27,41 @@ function connect() {
   port.onDisconnect.addListener(() => {
     port = null;
     failAll("offline");
+    scheduleReconnect();
   });
 }
+
+// Con la conexión abierta, Hush puede pedir un relleno en nombre de un agente (hush_fill). Si se cae (Hush se ha
+// reiniciado o cerrado), se reintenta cada vez más espaciado, sin abrir Hush si está cerrada («_reconnect»).
+let retryDelay = 2000;
+let retryTimer = null;
+
+function scheduleReconnect() {
+  if (retryTimer) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    retryDelay = Math.min(retryDelay * 2, 60000);
+    reconnect();
+  }, retryDelay);
+}
+
+async function reconnect() {
+  if (port) return;
+  try {
+    connect();
+    port.postMessage({ type: "_reconnect", client: await clientId() });
+  } catch {
+    port = null;
+    scheduleReconnect();
+  }
+}
+
+// El navegador duerme la extensión cuando se queda sin conexión un rato (y con ella los reintentos): una alarma
+// la despierta cada minuto para volver a conectar.
+api.alarms?.create("hush-reconnect", { periodInMinutes: 1 });
+api.alarms?.onAlarm.addListener((alarm) => {
+  if (alarm.name === "hush-reconnect") reconnect();
+});
 
 function failAll(error) {
   for (const resolve of pending.values()) resolve({ error });

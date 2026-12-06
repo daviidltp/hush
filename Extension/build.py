@@ -19,7 +19,7 @@ base = {
     "description": "Rellena y guarda tus contraseñas de Hush en cualquier web.",
     "version": version,
     "icons": {s: f"icons/icon-{s}.png" for s in ("16", "32", "48", "128")},
-    "permissions": ["nativeMessaging", "scripting", "storage", "tabs"],
+    "permissions": ["alarms", "nativeMessaging", "scripting", "storage", "tabs"],
     "host_permissions": ["<all_urls>"],
     "action": {"default_title": "Hush", "default_popup": "popup.html",
                "default_icon": {s: f"icons/icon-{s}.png" for s in ("16", "32")}},

@@ -335,6 +335,7 @@ final class BrowserBridge {
         let continuation: CheckedContinuation<[String: Any], Never>
         var remaining: Int
         var error: [String: Any]
+        var answered = false
     }
     private var agentFills: [String: PendingFill] = [:]
 
@@ -351,8 +352,10 @@ final class BrowserBridge {
                 browser.push(["push": "agent-fill", "request": request, "uuid": entry.uuid.uuidString, "vault": vault.url.path])
             }
             Task {
-                try? await Task.sleep(for: .seconds(20))
-                self.finishAgentFill(request, ["error": "timeout"])
+                // Un navegador con una versión vieja de la extensión no contesta: se da lo que dijeron los demás.
+                try? await Task.sleep(for: .seconds(15))
+                guard let pending = self.agentFills[request] else { return }
+                self.finishAgentFill(request, pending.answered ? pending.error : ["error": "timeout"])
             }
         }
     }
@@ -364,6 +367,7 @@ final class BrowserBridge {
         // Con varios navegadores, el error más útil es el de uno que tenía la web abierta.
         if result["error"] as? String != "no-page" { pending.error = result }
         pending.remaining -= 1
+        pending.answered = true
         agentFills[request] = pending
         if pending.remaining <= 0 { finishAgentFill(request, pending.error) }
     }
@@ -423,6 +427,7 @@ private final class BridgeConnection: @unchecked Sendable {
                 if !isPaired, let client = message["client"] as? String, BrowserBridge.paired[client] != nil {
                     Self.lock.withLock { isPaired = true }
                 }
+                if message["type"] as? String == "_reconnect" { continue }
                 let id = message["id"]
                 let browser = browser
                 Task { @MainActor in
