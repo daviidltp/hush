@@ -51,7 +51,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     /// (Face ID y el aviso de guardar). Lo que rellena Hush no llega aquí: iOS ya no ofrece guardarlo.
     @available(iOS 26.2, *)
     override func performWithoutUserInteractionIfPossible(savePasswordRequest request: ASSavePasswordRequest) {
-        // Contraseña generada en un formulario aún sin enviar: al enviarlo llega otra petición con la misma cuenta.
+        // Contraseña generada en un formulario aún sin enviar: al enviarlo suele llegar otra petición con la misma cuenta.
         guard Preferences.offerSaveInAutoFill, request.event != .generatedPasswordFilled,
               !request.credential.password.isEmpty else { return cancel(.failed) }
         cancel(.userInteractionRequired)
