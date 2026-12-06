@@ -202,7 +202,7 @@ final class AgentBridge {
             guard !unlocking else { return ["error": "pending"] }
             unlocking = true
             defer { unlocking = false }
-            return ["unlocked": await model.unlockFromMenuBar()]
+            return ["unlocked": await model.unlockFromMenuBar(for: agent.name)]
         }
         guard !model.openVaults.isEmpty else { return ["error": "locked"] }
 
