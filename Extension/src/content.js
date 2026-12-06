@@ -8,6 +8,8 @@
 
   const USER_HINT = /user|email|e-mail|mail|login|log-in|signin|sign-in|account|usuario|correo|identifier|nif|dni|cuenta|phone|tel[eé]fono|m[oó]vil/i;
   const NOT_LOGIN = /search|buscar|query|coupon|cupon|captcha|otp|totp|one-time|code|codigo|código|newsletter|subscribe|suscri/i;
+  // Botón que sigue a un usuario suelto en un inicio de sesión en dos pasos (no «Suscribirse»).
+  const NEXT_WORDS = /log.?in|sign.?in|iniciar|inicia|entrar|acceder|accede|continu|next|siguiente|submit|enviar/i;
   const MAX_ROWS = 6;
 
   // Icono de la app, incrustado al armar la extensión (así la web no puede detectar la extensión por sus archivos).
@@ -50,9 +52,10 @@
     if (!(el instanceof HTMLInputElement) || !textType(el)) return false;
     const auto = autocomplete(el);
     if (auto.includes("one-time-code")) return false;
-    if (auto.includes("username") || auto.includes("email") || auto.includes("webauthn")) return true;
+    if (auto.includes("username") || auto.includes("webauthn")) return true;
     const text = hints(el);
     if (NOT_LOGIN.test(text)) return false;
+    if (auto.includes("email")) return true;
     if (el.type === "email" || el.inputMode === "email" || USER_HINT.test(text)) return true;
     // Un campo de texto justo antes de una contraseña también vale.
     return !!passwordAfter(el);
@@ -80,11 +83,24 @@
     }
     if (auto.includes("username") || auto.includes("webauthn")) return true;
     if (pair(el).password) return true;
-    // Inicio de sesión en dos pasos: el usuario va solo (en su formulario o, sin formulario, en la página) y la
-    // contraseña llega después.
-    const scope = scopeOf(el);
-    const others = inputs(scope).filter((input) => input !== el && textType(input) && input.type !== "hidden");
-    return others.length === 0 && ![...scope.querySelectorAll("textarea, select")].some(visible);
+    // Inicio de sesión en dos pasos: el usuario va solo en su caja (el formulario o, sin formulario, el bloque
+    // que lo rodea con su botón), el botón dice «Siguiente», «Continuar», «Entrar»… y la contraseña llega después.
+    const box = loginBox(el);
+    if (!box) return false;
+    const others = inputs(box).filter((input) => input !== el && textType(input));
+    if (others.length || [...box.querySelectorAll("textarea, select")].some(visible)) return false;
+    return [...box.querySelectorAll('button, input[type="submit"], [role="button"]')].some((button) =>
+      NEXT_WORDS.test([button.textContent, button.value, button.getAttribute("aria-label")].join(" ").slice(0, 200)));
+  }
+
+  /// Formulario del campo o, si no tiene, el bloque más cercano que contiene un botón (hasta seis niveles).
+  function loginBox(el) {
+    if (el.form) return el.form;
+    let node = el.parentElement;
+    for (let i = 0; node && i < 6; i++, node = node.parentElement) {
+      if (node.querySelector('button, input[type="submit"], [role="button"]')) return node;
+    }
+    return null;
   }
 
   /// Usuario y contraseña del mismo formulario que el campo.
@@ -226,7 +242,7 @@
     menu.style.maxHeight = "";
     // Debajo si cabe (o si hay más sitio que encima); si no cabe en ninguno, con desplazamiento.
     const fitsBelow = menu.offsetHeight <= spaceBelow || spaceBelow >= spaceAbove;
-    menu.style.maxHeight = `${Math.max(120, fitsBelow ? spaceBelow : spaceAbove)}px`;
+    menu.style.maxHeight = `${Math.max(60, fitsBelow ? spaceBelow : spaceAbove)}px`;
     menu.classList.toggle("above", !fitsBelow);
     host.style.top = `${fitsBelow ? below : Math.max(6, rect.top - menu.offsetHeight - 6)}px`;
     menu.querySelector(".on")?.scrollIntoView({ block: "nearest" });
@@ -487,12 +503,30 @@
     if (!(await showBadge(field))) return;
     // Un usuario ya escrito (o que recuerda la web) no impide abrirla; una contraseña escrita, sí.
     if (isOpen() || focusedInput() !== field || dismissed.has(field) || (isPassword(field) && field.value)) return;
-    if (!isClearLogin(field)) return;
+    if (!isClearLogin(field)) return watchForm(field);
     if (locked) {
       if (lockedOffered) return; // bloqueada, el aviso se abre solo una vez; luego, con el icono
       lockedOffered = true;
     }
     show(field);
+  }
+
+  /// Usuario dudoso enfocado: si la web añade o enseña después la contraseña (SPA), se vuelve a mirar mientras
+  /// siga con el foco, como mucho 10 s.
+  let watcher = null;
+  function watchForm(field) {
+    watcher?.disconnect();
+    if (isPassword(field)) return;
+    let timer = null;
+    const started = Date.now();
+    watcher = new MutationObserver(() => {
+      if (focusedInput() !== field || Date.now() - started > 10000) return watcher?.disconnect();
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (focusedInput() === field && isClearLogin(field)) { watcher?.disconnect(); offer(field); }
+      }, 150);
+    });
+    watcher.observe(field.getRootNode(), { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class", "hidden", "type"] });
   }
 
   /// Mira el campo enfocado. Se hace un instante después del foco, y otra vez poco más tarde: hay webs que
@@ -513,6 +547,7 @@
     if (event.target === host || event.target === badgeHost) return;
     const field = event.composedPath()[0];
     if (current && current !== field) hide();
+    watcher?.disconnect();
     if (field instanceof HTMLInputElement) {
       if (badgeField && scopeOf(field) !== scopeOf(badgeField)) hideBadge();
       setTimeout(() => check(field), 0);
