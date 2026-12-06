@@ -451,7 +451,7 @@ struct FolderScreen: View {
                     ForEach(contents.folders, id: \.uuid) { folder in
                         let isBin = folder.uuid == model.vault?.recycleBinUUID
                         NavigationLink(value: FolderRoute.group(folder.uuid)) {
-                            FolderRow(symbol: isBin ? "trash" : "folder.fill", tint: Theme.textSecondary,
+                            FolderRow(symbol: isBin ? "trash.fill" : "folder.fill", tint: isBin ? Theme.textSecondary : Theme.iconBlue,
                                       title: isBin ? "Papelera" : folder.displayName, count: folder.allEntries().count)
                         }
                         .rowStyle()
