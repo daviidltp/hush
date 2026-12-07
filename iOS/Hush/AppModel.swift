@@ -578,9 +578,8 @@ final class AppModel {
         let bin = vault.recycleBinUUID
         var folders = group.groups.filter { $0.uuid != bin }
             .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
-        // La papelera, al final y solo si tiene algo.
-        if id == vault.root.uuid, let bin, let binGroup = group.groups.first(where: { $0.uuid == bin }),
-           !binGroup.allEntries().isEmpty || !binGroup.groups.isEmpty {
+        // La papelera, al final, aunque esté vacía (como en el Mac).
+        if id == vault.root.uuid, let bin, let binGroup = group.groups.first(where: { $0.uuid == bin }) {
             folders.append(binGroup)
         }
         let entries = group.entries.sorted {
