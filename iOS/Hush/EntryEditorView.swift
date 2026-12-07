@@ -61,7 +61,7 @@ struct EntryEditorView: View {
                 if draft.kind == .card {
                     Section(header: ListHeader("Tarjeta")) {
                         ForEach(CardField.all, id: \.self) { key in
-                            detailField(key)
+                            detailField(key, placeholder: key == CardField.expiry ? "Caducidad (MM/AA)" : nil)
                                 .keyboardType(key == CardField.holder ? .default : .numberPad)
                                 .font(CardField.secret.contains(key) ? .mono(.body) : .body)
                         }
@@ -75,7 +75,7 @@ struct EntryEditorView: View {
                         detailField(IdentityField.firstName).textContentType(.givenName)
                         detailField(IdentityField.lastName).textContentType(.familyName)
                         detailField(IdentityField.document).textInputAutocapitalization(.characters).font(.mono(.body))
-                        detailField(IdentityField.birthDate, placeholder: "DD/MM/AAAA").keyboardType(.numbersAndPunctuation)
+                        detailField(IdentityField.birthDate, placeholder: "Fecha de nacimiento (DD/MM/AAAA)").keyboardType(.numberPad)
                         detailField(IdentityField.company).textContentType(.organizationName)
                     }
                     .listRowBackground(Theme.backgroundSubtle)
@@ -201,6 +201,21 @@ struct EntryEditorView: View {
     /// Campo de tarjeta o identidad: la etiqueta del dato hace de texto de ayuda.
     private func detailField(_ key: String, placeholder: String? = nil) -> some View {
         TextField(placeholder ?? KDBX.Entry.label(for: key), text: Binding(get: { draft.details[key] ?? "" }, set: { draft.details[key] = $0 }))
+            // Después de cada tecla: si se cambia dentro del propio Binding, el campo no se repinta.
+            .onChange(of: draft.details[key] ?? "") { _, text in
+                let masked = Self.mask(key, text)
+                if masked != text { draft.details[key] = masked }
+            }
+    }
+
+    /// Las fechas llevan la barra y el número de tarjeta sus espacios mientras escribes.
+    private static func mask(_ key: String, _ text: String) -> String {
+        switch key {
+        case CardField.expiry: return InputMask.expiry(text)
+        case IdentityField.birthDate: return InputMask.birthDate(text)
+        case CardField.number: return InputMask.cardNumber(text)
+        default: return text
+        }
     }
 
     private var passwordField: some View {
