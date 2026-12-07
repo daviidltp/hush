@@ -71,7 +71,6 @@ struct EntriesTab: View {
                     .navigationDestination(for: FolderRoute.self) { route in
                         switch route {
                         case let .group(id): FolderScreen(groupID: id)
-                        case let .category(category): CategoryScreen(category: category)
                         }
                     }
             }
@@ -444,7 +443,6 @@ extension EntryCategory {
 
 enum FolderRoute: Hashable {
     case group(UUID)
-    case category(EntryCategory)
 }
 
 /// Una carpeta: sus subcarpetas arriba y sus contraseñas debajo. La raíz es «Contraseñas».
@@ -457,25 +455,38 @@ struct FolderScreen: View {
     @State private var renaming: UUID?
     @State private var deleting: UUID?
     @State private var newName = ""
+    @State private var category: EntryCategory = .all
 
     private var isRoot: Bool { groupID == nil || groupID == model.vault?.root.uuid }
     private var inBin: Bool { groupID != nil && model.vault?.recycleBinUUID == groupID }
 
     var body: some View {
         let contents = model.folderContents(groupID)
-        // En la raíz, las categorías del Mac. La papelera ya sale como carpeta.
-        let categories = isRoot ? [EntryCategory.all] + EntryCategory.browsable : []
+        // En la raíz, píldoras con las categorías del Mac. La papelera ya sale como carpeta.
+        let filtered = isRoot && category != .all ? model.entries(in: category) : nil
         List {
-            if !categories.isEmpty {
-                Section {
-                    ForEach(categories, id: \.self) { category in
-                        NavigationLink(value: FolderRoute.category(category)) { CategoryRow(category: category) }
-                            .rowStyle()
-                    }
-                } header: {
-                    ListHeader("Categorías")
-                }
+            if isRoot {
+                CategoryChips(selection: $category)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 4, trailing: 0))
+                    .listRowSeparator(.hidden)
             }
+            if let filtered {
+                Section {
+                    ForEach(filtered, id: \.uuid) { entry in
+                        NavigationLink(value: entry.uuid) { EntryRow(entry: entry) }
+                            .rowStyle()
+                            .entryActions(entry, editing: $editing)
+                    }
+                }
+                if filtered.isEmpty {
+                    ContentUnavailableView(category.emptyTitle, systemImage: category.symbol.replacingOccurrences(of: ".fill", with: ""),
+                                           description: Text(category.emptyMessage))
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
+                        .padding(.top, 40)
+                }
+            } else {
             if !contents.folders.isEmpty {
                 Section {
                     ForEach(contents.folders, id: \.uuid) { folder in
@@ -511,22 +522,23 @@ struct FolderScreen: View {
                             .entryActions(entry, editing: $editing)
                     }
                 } header: {
-                    if !contents.folders.isEmpty || !categories.isEmpty { ListHeader(isRoot ? "Sin carpeta" : "Contraseñas") }
+                    if !contents.folders.isEmpty || isRoot { ListHeader(isRoot ? "Sin carpeta" : "Contraseñas") }
                 }
             }
-            if contents.folders.isEmpty && contents.entries.isEmpty && categories.isEmpty {
+            if contents.folders.isEmpty && contents.entries.isEmpty {
                 ContentUnavailableView(inBin ? "Papelera vacía" : "Carpeta vacía", systemImage: inBin ? "trash" : "folder",
                                        description: Text(inBin ? "" : "Pulsa + para añadir una contraseña."))
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                     .padding(.top, 60)
             }
+            }
         }
         .scrollContentBackground(.hidden)
         .contentMargins(.top, 12, for: .scrollContent)
         .contentMargins(.bottom, AddEntryButton.clearance, for: .scrollContent)
         .background(HushBackground())
-        .animation(Theme.spring, value: contents.entries.map(\.uuid) + contents.folders.map(\.uuid))
+        .animation(Theme.spring, value: (filtered ?? contents.entries).map(\.uuid) + contents.folders.map(\.uuid))
         .refreshable { await model.reload() }
         .navigationTitle(title)
         .toolbar {
@@ -570,7 +582,9 @@ struct FolderScreen: View {
 
     private func newEntry() {
         guard let vault = model.vault else { return }
-        editing = EntryDraft(entry: .make(title: ""), groupID: groupID ?? vault.root.uuid, isNew: true)
+        var draft = EntryDraft(entry: .make(title: ""), groupID: groupID ?? vault.root.uuid, isNew: true)
+        if isRoot, let kind = category.kind { draft.kind = kind }
+        editing = draft
     }
 }
 

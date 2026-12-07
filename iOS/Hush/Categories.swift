@@ -163,16 +163,6 @@ struct CategoryScreen: View {
     }
 }
 
-/// Fila de categoría en la raíz de las carpetas: el mismo aspecto que una carpeta, con su color.
-struct CategoryRow: View {
-    @Environment(AppModel.self) private var model
-    let category: EntryCategory
-
-    var body: some View {
-        FolderRow(symbol: category.symbol, tint: category.tint, title: category.title, count: model.entries(in: category).count)
-    }
-}
-
 /// Cuadrícula de categorías de la búsqueda vacía: icono en un círculo de color, número y nombre.
 struct CategoryGrid: View {
     @Environment(AppModel.self) private var model
@@ -222,14 +212,14 @@ struct CategoryGrid: View {
 struct AddEntryButton: View {
     let action: () -> Void
     /// Espacio al final de las listas para que el botón no tape la última fila.
-    static let clearance: CGFloat = 80
+    static let clearance: CGFloat = 64
 
     var body: some View {
         Button(action: action) {
             Image(systemName: "plus")
-                .font(.system(size: 22, weight: .semibold))
+                .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(Theme.onPrimary)
-                .frame(width: 56, height: 56)
+                .frame(width: 36, height: 36)
         }
         .buttonStyle(.glassProminent)
         .buttonBorderShape(.circle)
@@ -238,5 +228,25 @@ struct AddEntryButton: View {
         .padding(.trailing, Theme.gutter + 4)
         .padding(.bottom, 12)
         .accessibilityLabel("Nueva entrada")
+    }
+}
+
+/// Píldoras de categorías de la raíz en «Carpetas»: «Todas» deja ver las carpetas; las demás filtran.
+struct CategoryChips: View {
+    @Binding var selection: EntryCategory
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach([EntryCategory.all] + EntryCategory.browsable, id: \.self) { category in
+                    FilterChip(title: category.shortTitle, symbol: category.symbol, tint: category.tint, selected: selection == category) {
+                        withAnimation(Theme.spring) { selection = category }
+                    }
+                }
+            }
+            .padding(.horizontal, 4)
+            .padding(.vertical, 2)
+        }
+        .scrollClipDisabled()
     }
 }
