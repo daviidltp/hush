@@ -99,7 +99,7 @@ enum EntryCategory: Hashable, CaseIterable {
         }
     }
 
-    /// Las que van debajo de «Todas» en las listas (sin la papelera, que va al final y solo si tiene algo).
+    /// Las que van debajo de «Todas» en las listas (sin la papelera, que va al final si la base la tiene).
     static let browsable: [EntryCategory] = [.favorites, .logins, .cards, .identities, .notes, .twoFactor]
 }
 
@@ -111,6 +111,13 @@ extension AppModel {
             return entries(in: bin)
         }
         return entries(in: nil).filter(category.contains)
+    }
+
+    /// La base tiene papelera (aunque esté vacía).
+    var hasTrash: Bool {
+        _ = version
+        guard let bin = vault?.recycleBinUUID else { return false }
+        return vault?.root.group(bin) != nil
     }
 }
 
@@ -138,6 +145,7 @@ struct CategoryScreen: View {
         }
         .scrollContentBackground(.hidden)
         .contentMargins(.top, 12, for: .scrollContent)
+        .contentMargins(.bottom, AddEntryButton.clearance, for: .scrollContent)
         .background(HushBackground())
         .animation(Theme.spring, value: entries.map(\.uuid))
         .navigationTitle(category.title)
@@ -213,6 +221,8 @@ struct CategoryGrid: View {
 /// Botón flotante de añadir, abajo a la derecha y por encima de la barra de pestañas.
 struct AddEntryButton: View {
     let action: () -> Void
+    /// Espacio al final de las listas para que el botón no tape la última fila.
+    static let clearance: CGFloat = 80
 
     var body: some View {
         Button(action: action) {

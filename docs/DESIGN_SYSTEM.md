@@ -23,9 +23,9 @@
 ## Contraseñas y búsqueda (iPhone)
 
 - Las categorías del Mac (`iOS/Hush/Categories.swift`) también están en el iPhone, cada una con su color: Todas `iconBlue`, Favoritos `star`, Inicios de sesión `iconPurple`, Tarjetas `iconGreen`, Identidades `iconOrange`, Notas `iconAmber`, 2FA `iconPink` y Papelera en gris.
-  - En «Carpetas», van encima de las carpetas y las vacías no salen.
+  - En «Carpetas», van encima de las carpetas, también las vacías (con 0).
   - En «Todo junto», son píldoras con icono.
-  - La papelera solo sale si tiene algo.
+  - La papelera sale si la base tiene una, aunque esté vacía.
 - Para añadir hay un botón flotante redondo (`AddEntryButton`), abajo a la derecha y por encima de la barra de pestañas, en Liquid Glass con `primary`. No va en la barra de arriba. Desde una categoría, crea una entrada de ese tipo. En la papelera no aparece.
 - Búsqueda vacía: una cuadrícula de categorías (círculo de color, número y nombre) y debajo «Recientes».
 - Al escribir, los resultados salen por relevancia (`EntrySearch` en BovedaCore) y agrupados por tipo. Se busca en los campos de tarjetas e identidades, pero nunca en contraseñas ni en campos protegidos.

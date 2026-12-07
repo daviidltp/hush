@@ -48,6 +48,16 @@ import Testing
         #expect(EntrySearch.rank(entries, query: "12345678").isEmpty)
     }
 
+    @Test func skipsProtectedStandardFieldsAndUnmarkedCardSecrets() {
+        var login = KDBX.Entry.make(title: "Banco")
+        login.set(FieldKey.userName, "usuario-oculto", protected: true)
+        var card = KDBX.Entry.make(title: "Visa")
+        card.setKind(.card)
+        card.set(CardField.cvv, "987")  // importada sin marcar como protegida
+        #expect(EntrySearch.rank([login, card], query: "oculto").isEmpty)
+        #expect(EntrySearch.rank([login, card], query: "987").isEmpty)
+    }
+
     @Test func everyWordMustMatch() {
         let entries = [login("GitHub", user: "david"), login("GitLab", user: "ana")]
         #expect(EntrySearch.rank(entries, query: "git ana").map(\.title) == ["GitLab"])

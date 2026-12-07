@@ -182,6 +182,7 @@ struct EntryList: View {
             }
         }
         .scrollContentBackground(.hidden)
+        .contentMargins(.bottom, AddEntryButton.clearance, for: .scrollContent)
         .background(HushBackground())
         .animation(Theme.spring, value: entries.map(\.uuid))
         .refreshable { await model.reload() }
@@ -212,7 +213,7 @@ struct GroupChips: View {
                         Button("Borrar carpeta", systemImage: "trash", role: .destructive) { deleting = group.uuid }
                     }
                 }
-                if !model.entries(in: .trash).isEmpty { chip(.trash) }
+                if model.hasTrash { chip(.trash) }
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 2)
@@ -402,14 +403,9 @@ struct SearchScreen: View {
         .sheet(item: $editing) { EntryEditorView(draft: $0) }
     }
 
-    /// Todas y los tipos siempre; favoritos, 2FA y papelera solo si tienen algo.
+    /// Todas las categorías; la papelera, si la base la tiene.
     private var categories: [EntryCategory] {
-        [.all, .favorites, .logins, .cards, .identities, .notes, .twoFactor, .trash].filter { category in
-            switch category {
-            case .favorites, .twoFactor, .trash: return !model.entries(in: category).isEmpty
-            default: return true
-            }
-        }
+        [.all] + EntryCategory.browsable + (model.hasTrash ? [.trash] : [])
     }
 
     /// Resultados por tipo, cada grupo en el sitio de su mejor resultado y sin perder el orden de relevancia.
@@ -467,8 +463,8 @@ struct FolderScreen: View {
 
     var body: some View {
         let contents = model.folderContents(groupID)
-        // En la raíz, las categorías del Mac (las vacías no salen, salvo «Todas»).
-        let categories = isRoot ? [EntryCategory.all] + EntryCategory.browsable.filter { !model.entries(in: $0).isEmpty } : []
+        // En la raíz, las categorías del Mac. La papelera ya sale como carpeta.
+        let categories = isRoot ? [EntryCategory.all] + EntryCategory.browsable : []
         List {
             if !categories.isEmpty {
                 Section {
@@ -528,6 +524,7 @@ struct FolderScreen: View {
         }
         .scrollContentBackground(.hidden)
         .contentMargins(.top, 12, for: .scrollContent)
+        .contentMargins(.bottom, AddEntryButton.clearance, for: .scrollContent)
         .background(HushBackground())
         .animation(Theme.spring, value: contents.entries.map(\.uuid) + contents.folders.map(\.uuid))
         .refreshable { await model.reload() }

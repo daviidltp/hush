@@ -6,11 +6,11 @@ import KDBXKit
 /// Nunca mira la contraseña ni los campos protegidos (número de tarjeta, CVV, PIN, DNI…).
 public enum EntrySearch {
     /// Entradas que encajan con `query`, de más a menos relevante. A igualdad, favoritos y luego por nombre.
-    public static func rank(_ entries: [KDBX.Entry], query: String, resolve: (String) -> String = { $0 }) -> [KDBX.Entry] {
+    public static func rank(_ entries: [KDBX.Entry], query: String) -> [KDBX.Entry] {
         let terms = normalize(query).split(whereSeparator: \.isWhitespace).map(String.init)
         guard !terms.isEmpty else { return [] }
         return entries
-            .compactMap { entry in score(entry, terms: terms, resolve: resolve).map { (entry, $0) } }
+            .compactMap { entry in score(entry, terms: terms).map { (entry, $0) } }
             .sorted { a, b in
                 if a.1 != b.1 { return a.1 > b.1 }
                 if a.0.isFavorite != b.0.isFavorite { return a.0.isFavorite }
@@ -20,16 +20,20 @@ public enum EntrySearch {
     }
 
     /// Puntos de una entrada: la suma de lo que puntúa cada palabra. Si alguna palabra no aparece, no encaja.
-    static func score(_ entry: KDBX.Entry, terms: [String], resolve: (String) -> String) -> Int? {
-        let title = normalize(resolve(entry.title))
-        let host = normalize(Self.host(of: resolve(entry.url)))
-        let url = normalize(resolve(entry.url))
-        let user = normalize(resolve(entry.userName))
-        let notes = normalize(resolve(entry.notes))
+    static func score(_ entry: KDBX.Entry, terms: [String]) -> Int? {
+        // Un campo protegido no se lee nunca, aunque sea el usuario o las notas.
+        func visible(_ key: String) -> String { entry.isProtected(key) ? "" : normalize(entry.string(key)) }
+        let title = visible(FieldKey.title)
+        let url = visible(FieldKey.url)
+        let host = normalize(Self.host(of: url))
+        let user = visible(FieldKey.userName)
+        let notes = visible(FieldKey.notes)
         let tags = entry.tags.map(normalize)
+        // Tampoco los secretos de tarjeta e identidad (número, CVV, PIN, DNI) si una base importada no los marca.
+        let secrets = entry.kind.secretKeys
         let fields = entry.customFields
-            .filter { !entry.isProtected($0.key) }
-            .map { normalize(resolve($0.value.revealedString)) }
+            .filter { !entry.isProtected($0.key) && !secrets.contains($0.key) }
+            .map { normalize($0.value.revealedString) }
 
         var total = 0
         for term in terms {

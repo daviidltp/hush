@@ -593,7 +593,8 @@ final class AppModel {
     func search(_ text: String) -> [KDBX.Entry] {
         let query = text.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return [] }
-        return EntrySearch.rank(entries(in: nil), query: query, resolve: { [vault] in vault?.resolve($0) ?? $0 })
+        // Sin resolver referencias {REF:…}: una puede apuntar a la contraseña de otra entrada.
+        return EntrySearch.rank(entries(in: nil), query: query)
     }
 
     /// Icono de una entrada: el propio guardado en la base o, si no hay, el logo de su web.
