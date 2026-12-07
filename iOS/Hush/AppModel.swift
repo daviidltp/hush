@@ -593,10 +593,7 @@ final class AppModel {
     func search(_ text: String) -> [KDBX.Entry] {
         let query = text.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return [] }
-        return entries(in: nil).filter { entry in
-            [entry.title, entry.userName, entry.url, entry.notes].contains { $0.localizedStandardContains(query) }
-                || entry.tags.contains { $0.localizedStandardContains(query) }
-        }
+        return EntrySearch.rank(entries(in: nil), query: query, resolve: { [vault] in vault?.resolve($0) ?? $0 })
     }
 
     /// Icono de una entrada: el propio guardado en la base o, si no hay, el logo de su web.
