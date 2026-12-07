@@ -110,14 +110,23 @@ struct EntryAvatar: View {
 /// Píldora de filtro (grupos). La elegida va en sólido, como el botón principal.
 struct FilterChip: View {
     let title: String
+    var symbol: String?
+    var tint: Color?
     let selected: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.subheadline.weight(selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Theme.onPrimary : Theme.textSecondary)
+            HStack(spacing: 6) {
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(selected ? Theme.onPrimary : (tint ?? Theme.textSecondary))
+                }
+                Text(title)
+                    .font(.subheadline.weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Theme.onPrimary : Theme.textSecondary)
+            }
                 .padding(.horizontal, 14)
                 .frame(height: 34)
                 .background(Capsule().fill(selected ? Theme.primary : Theme.fill))

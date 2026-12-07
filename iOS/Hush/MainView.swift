@@ -52,9 +52,11 @@ struct MainView: View {
 
 // MARK: - Lista
 
-/// Qué se está viendo en la lista.
+/// Qué se está viendo en la lista: una categoría (como en la barra lateral del Mac) o una carpeta.
 enum EntryFilter: Hashable {
-    case all, favorites, group(UUID)
+    case category(EntryCategory), group(UUID)
+
+    static let all = EntryFilter.category(.all)
 }
 
 /// Pestaña Contraseñas: por carpetas o todo junto con píldoras, según Ajustes → Estilo.
@@ -69,7 +71,7 @@ struct EntriesTab: View {
                     .navigationDestination(for: FolderRoute.self) { route in
                         switch route {
                         case let .group(id): FolderScreen(groupID: id)
-                        case .favorites: FavoritesScreen()
+                        case let .category(category): CategoryScreen(category: category)
                         }
                     }
             }
@@ -98,14 +100,10 @@ struct ChipsEntriesTab: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button("Nueva carpeta", systemImage: "folder.badge.plus") { folderName = ""; creatingFolder = true }
                     }
-                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { newEntry() } label: {
-                            Image(systemName: "plus").fontWeight(.semibold).foregroundStyle(Theme.onPrimary)
-                        }
-                        .buttonStyle(.glassProminent)
-                        .tint(Theme.primary)
-                        .accessibilityLabel("Nueva entrada")
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if filter != .category(.trash) && filter != .group(model.vault?.recycleBinUUID ?? UUID()) {
+                        AddEntryButton { newEntry() }
                     }
                 }
                 .sheet(item: $editing) { EntryEditorView(draft: $0) }
@@ -126,16 +124,14 @@ struct ChipsEntriesTab: View {
     private var entries: [KDBX.Entry] {
         _ = model.version
         switch filter {
-        case .all: return model.entries(in: nil)
-        case .favorites: return model.entries(in: nil).filter(\.isFavorite)
+        case let .category(category): return model.entries(in: category)
         case let .group(id): return model.entries(in: id)
         }
     }
 
     private var title: String {
         switch filter {
-        case .all: return "Todas"
-        case .favorites: return "Favoritos"
+        case let .category(category): return category.title
         case let .group(id): return model.vault?.root.group(id)?.displayName ?? "Grupo"
         }
     }
@@ -150,7 +146,9 @@ struct ChipsEntriesTab: View {
         guard let vault = model.vault else { return }
         var group = vault.root.uuid
         if case let .group(id) = filter, id != vault.recycleBinUUID { group = id }
-        editing = EntryDraft(entry: .make(title: ""), groupID: group, isNew: true)
+        var draft = EntryDraft(entry: .make(title: ""), groupID: group, isNew: true)
+        if case let .category(category) = filter, let kind = category.kind { draft.kind = kind }
+        editing = draft
     }
 }
 
@@ -177,13 +175,14 @@ struct EntryList: View {
                     .padding(.bottom, 14)
             }
             if entries.isEmpty {
-                ContentUnavailableView(filter == .favorites ? "Sin favoritos" : "No hay entradas",
-                                       systemImage: filter == .favorites ? "star" : "key.horizontal",
-                                       description: Text(filter == .favorites ? "Marca una entrada con la estrella para verla aquí." : "Pulsa + para crear la primera."))
+                let category: EntryCategory = if case let .category(c) = filter { c } else { .all }
+                ContentUnavailableView(category.emptyTitle, systemImage: category.symbol.replacingOccurrences(of: ".fill", with: ""),
+                                       description: Text(category.emptyMessage))
                     .listRowBackground(Color.clear)
             }
         }
         .scrollContentBackground(.hidden)
+        .contentMargins(.bottom, AddEntryButton.clearance, for: .scrollContent)
         .background(HushBackground())
         .animation(Theme.spring, value: entries.map(\.uuid))
         .refreshable { await model.reload() }
@@ -202,18 +201,19 @@ struct GroupChips: View {
         ScrollViewReader { proxy in
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip("Todas", .all)
-                chip("Favoritos", .favorites)
+                chip(.all)
+                ForEach(EntryCategory.browsable, id: \.self) { chip($0) }
                 ForEach(groups, id: \.uuid) { group in
-                    let isBin = group.uuid == model.vault?.recycleBinUUID
-                    chip(isBin ? "Papelera" : group.displayName, .group(group.uuid))
-                        .contextMenu {
-                            if !isBin {
-                                Button("Renombrar", systemImage: "pencil") { newName = group.name ?? ""; renaming = group.uuid }
-                                Button("Borrar carpeta", systemImage: "trash", role: .destructive) { deleting = group.uuid }
-                            }
-                        }
+                    FilterChip(title: group.displayName, symbol: "folder.fill", tint: Theme.iconBlue, selected: filter == .group(group.uuid)) {
+                        withAnimation(Theme.spring) { filter = .group(group.uuid) }
+                    }
+                    .id(EntryFilter.group(group.uuid))
+                    .contextMenu {
+                        Button("Renombrar", systemImage: "pencil") { newName = group.name ?? ""; renaming = group.uuid }
+                        Button("Borrar carpeta", systemImage: "trash", role: .destructive) { deleting = group.uuid }
+                    }
                 }
+                if model.hasTrash { chip(.trash) }
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 2)
@@ -241,13 +241,12 @@ struct GroupChips: View {
         guard let vault = model.vault else { return [] }
         _ = model.version
         let bin = vault.recycleBinUUID
-        var list = vault.root.flattened(excluding: bin.map { [$0] } ?? []).dropFirst().map(\.group)
-        if let bin, let group = vault.root.group(bin), !group.allEntries().isEmpty { list.append(group) }
-        return list
+        return vault.root.flattened(excluding: bin.map { [$0] } ?? []).dropFirst().map(\.group)
     }
 
-    private func chip(_ title: String, _ value: EntryFilter) -> some View {
-        FilterChip(title: title, selected: filter == value) {
+    private func chip(_ category: EntryCategory) -> some View {
+        let value = EntryFilter.category(category)
+        return FilterChip(title: category.shortTitle, symbol: category.symbol, tint: category.tint, selected: filter == value) {
             withAnimation(Theme.spring) { filter = value }
         }
         .id(value)
@@ -361,34 +360,38 @@ private struct EntryActions: ViewModifier {
 
 // MARK: - Búsqueda
 
+/// Lupa: vacía, las categorías y lo abierto hace poco; al escribir, los resultados por relevancia y agrupados por tipo.
 struct SearchScreen: View {
     @Environment(AppModel.self) private var model
     let query: String
     @State private var editing: EntryDraft?
+    @State private var openCategory: EntryCategory?
 
     var body: some View {
         let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
-        let results = model.search(query)
-        let recents = searching ? [] : model.recentEntries
-        let favorites = searching ? [] : model.entries(in: nil).filter { $0.isFavorite && !recents.map(\.uuid).contains($0.uuid) }
         List {
             if searching {
-                rows(results)
+                let results = model.search(query)
+                ForEach(groups(results), id: \.kind) { group in
+                    Section {
+                        rows(group.entries)
+                    } header: {
+                        ListHeader("\(EntryCategory.of(group.kind).title) · \(group.entries.count)")
+                    }
+                }
                 if results.isEmpty {
                     ContentUnavailableView.search(text: query).listRowBackground(Color.clear)
                 }
-            } else if recents.isEmpty && favorites.isEmpty {
-                ContentUnavailableView("Busca en tus contraseñas", systemImage: "magnifyingglass",
-                                       description: Text("Por nombre, usuario, web, notas o etiquetas."))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .padding(.top, 60)
             } else {
-                if !recents.isEmpty {
-                    Section { rows(recents) } header: { header("Recientes") }
+                let recents = model.recentEntries
+                Section {
+                    CategoryGrid(categories: categories, selection: $openCategory)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                        .listRowSeparator(.hidden)
                 }
-                if !favorites.isEmpty {
-                    Section { rows(favorites) } header: { header("Favoritos") }
+                if !recents.isEmpty {
+                    Section { rows(recents) } header: { ListHeader("Recientes") }
                 }
             }
         }
@@ -396,7 +399,24 @@ struct SearchScreen: View {
         .contentMargins(.top, 12, for: .scrollContent)
         .background(HushBackground())
         .navigationTitle("Buscar")
+        .navigationDestination(item: $openCategory) { CategoryScreen(category: $0) }
         .sheet(item: $editing) { EntryEditorView(draft: $0) }
+    }
+
+    /// Todas las categorías; la papelera, si la base la tiene.
+    private var categories: [EntryCategory] {
+        [.all] + EntryCategory.browsable + (model.hasTrash ? [.trash] : [])
+    }
+
+    /// Resultados por tipo, cada grupo en el sitio de su mejor resultado y sin perder el orden de relevancia.
+    private func groups(_ results: [KDBX.Entry]) -> [(kind: EntryKind, entries: [KDBX.Entry])] {
+        var order: [EntryKind] = []
+        var byKind: [EntryKind: [KDBX.Entry]] = [:]
+        for entry in results {
+            if byKind[entry.kind] == nil { order.append(entry.kind) }
+            byKind[entry.kind, default: []].append(entry)
+        }
+        return order.map { ($0, byKind[$0] ?? []) }
     }
 
     private func rows(_ entries: [KDBX.Entry]) -> some View {
@@ -407,9 +427,16 @@ struct SearchScreen: View {
                 .entryActions(entry, editing: $editing)
         }
     }
+}
 
-    private func header(_ text: String) -> some View {
-        ListHeader(text)
+extension EntryCategory {
+    static func of(_ kind: EntryKind) -> EntryCategory {
+        switch kind {
+        case .login: return .logins
+        case .card: return .cards
+        case .identity: return .identities
+        case .note: return .notes
+        }
     }
 }
 
@@ -417,7 +444,7 @@ struct SearchScreen: View {
 
 enum FolderRoute: Hashable {
     case group(UUID)
-    case favorites
+    case category(EntryCategory)
 }
 
 /// Una carpeta: sus subcarpetas arriba y sus contraseñas debajo. La raíz es «Contraseñas».
@@ -436,14 +463,17 @@ struct FolderScreen: View {
 
     var body: some View {
         let contents = model.folderContents(groupID)
-        let favorites = isRoot ? model.entries(in: nil).filter(\.isFavorite) : []
+        // En la raíz, las categorías del Mac. La papelera ya sale como carpeta.
+        let categories = isRoot ? [EntryCategory.all] + EntryCategory.browsable : []
         List {
-            if !favorites.isEmpty {
+            if !categories.isEmpty {
                 Section {
-                    NavigationLink(value: FolderRoute.favorites) {
-                        FolderRow(symbol: "star.fill", tint: Theme.star, title: "Favoritos", count: favorites.count)
+                    ForEach(categories, id: \.self) { category in
+                        NavigationLink(value: FolderRoute.category(category)) { CategoryRow(category: category) }
+                            .rowStyle()
                     }
-                    .rowStyle()
+                } header: {
+                    ListHeader("Categorías")
                 }
             }
             if !contents.folders.isEmpty {
@@ -481,10 +511,10 @@ struct FolderScreen: View {
                             .entryActions(entry, editing: $editing)
                     }
                 } header: {
-                    if !contents.folders.isEmpty || !favorites.isEmpty { ListHeader("Contraseñas") }
+                    if !contents.folders.isEmpty || !categories.isEmpty { ListHeader(isRoot ? "Sin carpeta" : "Contraseñas") }
                 }
             }
-            if contents.folders.isEmpty && contents.entries.isEmpty && favorites.isEmpty {
+            if contents.folders.isEmpty && contents.entries.isEmpty && categories.isEmpty {
                 ContentUnavailableView(inBin ? "Papelera vacía" : "Carpeta vacía", systemImage: inBin ? "trash" : "folder",
                                        description: Text(inBin ? "" : "Pulsa + para añadir una contraseña."))
                     .listRowBackground(Color.clear)
@@ -494,6 +524,7 @@ struct FolderScreen: View {
         }
         .scrollContentBackground(.hidden)
         .contentMargins(.top, 12, for: .scrollContent)
+        .contentMargins(.bottom, AddEntryButton.clearance, for: .scrollContent)
         .background(HushBackground())
         .animation(Theme.spring, value: contents.entries.map(\.uuid) + contents.folders.map(\.uuid))
         .refreshable { await model.reload() }
@@ -508,16 +539,10 @@ struct FolderScreen: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Nueva carpeta", systemImage: "folder.badge.plus") { folderName = ""; creatingFolder = true }
                 }
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { newEntry() } label: {
-                        Image(systemName: "plus").fontWeight(.semibold).foregroundStyle(Theme.onPrimary)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .tint(Theme.primary)
-                    .accessibilityLabel("Nueva entrada")
-                }
             }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if !inBin { AddEntryButton { newEntry() } }
         }
         .sheet(item: $editing) { EntryEditorView(draft: $0) }
         .alert("Nueva carpeta", isPresented: $creatingFolder) {
@@ -569,31 +594,5 @@ struct FolderRow: View {
         }
         .padding(.vertical, 4)
         .accessibilityElement(children: .combine)
-    }
-}
-
-struct FavoritesScreen: View {
-    @Environment(AppModel.self) private var model
-    @State private var editing: EntryDraft?
-
-    var body: some View {
-        let favorites = model.entries(in: nil).filter(\.isFavorite)
-        List {
-            ForEach(favorites, id: \.uuid) { entry in
-                NavigationLink(value: entry.uuid) { EntryRow(entry: entry) }
-                    .rowStyle()
-                    .entryActions(entry, editing: $editing)
-            }
-            if favorites.isEmpty {
-                ContentUnavailableView("Sin favoritos", systemImage: "star",
-                                       description: Text("Marca una entrada con la estrella para verla aquí."))
-                    .listRowBackground(Color.clear)
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .contentMargins(.top, 12, for: .scrollContent)
-        .background(HushBackground())
-        .navigationTitle("Favoritos")
-        .sheet(item: $editing) { EntryEditorView(draft: $0) }
     }
 }

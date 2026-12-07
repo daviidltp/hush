@@ -578,9 +578,8 @@ final class AppModel {
         let bin = vault.recycleBinUUID
         var folders = group.groups.filter { $0.uuid != bin }
             .sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
-        // La papelera, al final y solo si tiene algo.
-        if id == vault.root.uuid, let bin, let binGroup = group.groups.first(where: { $0.uuid == bin }),
-           !binGroup.allEntries().isEmpty || !binGroup.groups.isEmpty {
+        // La papelera, al final, aunque esté vacía (como en el Mac).
+        if id == vault.root.uuid, let bin, let binGroup = group.groups.first(where: { $0.uuid == bin }) {
             folders.append(binGroup)
         }
         let entries = group.entries.sorted {
@@ -593,10 +592,8 @@ final class AppModel {
     func search(_ text: String) -> [KDBX.Entry] {
         let query = text.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return [] }
-        return entries(in: nil).filter { entry in
-            [entry.title, entry.userName, entry.url, entry.notes].contains { $0.localizedStandardContains(query) }
-                || entry.tags.contains { $0.localizedStandardContains(query) }
-        }
+        // Sin resolver referencias {REF:…}: una puede apuntar a la contraseña de otra entrada.
+        return EntrySearch.rank(entries(in: nil), query: query)
     }
 
     /// Icono de una entrada: el propio guardado en la base o, si no hay, el logo de su web.
