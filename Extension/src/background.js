@@ -137,46 +137,82 @@ async function activeTab() {
   return tab;
 }
 
-/// Envía usuario y contraseña al marco principal de la pestaña.
+/// Envía usuario y contraseña a un marco de la pestaña (el principal si no se dice otro).
 /// La contraseña va atada al origen de la web autorizada: si la pestaña navega mientras Hush responde,
 /// la página nueva no la acepta (content.js compara su origen) y aquí tampoco se envía.
-async function fillTab(tab, entry, explicit) {
+/// En un marco incrustado, Hush comprueba la dirección del marco, no la de la pestaña.
+async function fillTab(tab, entry, explicit, frame = { frameId: 0, url: tab.url }) {
   let origin;
   try {
-    origin = new URL(tab.url).origin;
+    origin = new URL(frame.url).origin;
   } catch {
     return { error: "no-page" };
   }
-  const reply = await call("fill", { uuid: entry.uuid, vault: entry.vault, url: tab.url, explicit });
+  const reply = await call("fill", { uuid: entry.uuid, vault: entry.vault, url: frame.url, explicit });
   if (reply.error || reply.locked) return reply;
-  const now = await api.tabs.get(tab.id).catch(() => null);
-  if (!now?.url || new URL(now.url).origin !== origin) return { error: "no-page" };
+  if (frame.frameId === 0) {
+    const now = await api.tabs.get(tab.id).catch(() => null);
+    if (!now?.url || new URL(now.url).origin !== origin) return { error: "no-page" };
+  }
   let answer;
   try {
-    answer = await api.tabs.sendMessage(tab.id, { type: "hush-fill", origin, user: reply.user, password: reply.password }, { frameId: 0 });
+    answer = await api.tabs.sendMessage(tab.id, { type: "hush-fill", origin, user: reply.user, password: reply.password }, { frameId: frame.frameId });
   } catch {
     return { error: "no-page" };
   }
-  return { ok: true, filled: answer?.filled !== false, totpCopied: !!reply.totpCopied };
+  return { ok: true, filled: answer?.filled === true || (frame.frameId === 0 && answer?.filled !== false), totpCopied: !!reply.totpCopied };
+}
+
+/// Marcos de la pestaña con un campo de inicio de sesión a la vista, el principal primero. Muchas webs ponen el
+/// formulario en un iframe de otra dirección (App Store Connect lo carga de idmsa.apple.com).
+async function loginFrames(tab) {
+  let frames;
+  try {
+    const results = await api.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => location.href });
+    frames = results.map((result) => ({ frameId: result.frameId, url: result.result }));
+  } catch {
+    frames = [{ frameId: 0, url: tab.url }];
+  }
+  frames = frames.filter((frame) => typeof frame.url === "string" && /^https?:/.test(frame.url));
+  frames.sort((a, b) => (a.frameId !== 0) - (b.frameId !== 0));
+  const found = [];
+  for (const frame of frames) {
+    const answer = await api.tabs.sendMessage(tab.id, { type: "hush-probe" }, { frameId: frame.frameId }).catch(() => null);
+    if (answer?.field) found.push(frame);
+  }
+  return found;
 }
 
 /// Un agente ha pedido a Hush rellenar una cuenta (herramienta hush_fill). La contraseña va de Hush a la página
 /// como al rellenar tú, y al agente solo se le dice si ha ido bien. Se busca una pestaña abierta de esa web,
-/// empezando por la que se ve en cada ventana; Hush comprueba la web igual que siempre (explicit: false).
+/// empezando por la que se ve en cada ventana, y en ella el marco con el formulario (la página o un iframe).
+/// Hush comprueba la web de cada marco igual que siempre (explicit: false): solo se rellena un marco cuya
+/// dirección coincide con la de la cuenta, nunca un iframe de otra web.
 async function agentFill({ request, uuid, vault }) {
   let result = { error: "no-page" };
+  const note = (reply, tab) => {
+    if (reply.ok) result = { error: "no-field", url: tab.url };
+    else if (reply.locked) result = { error: "locked" };
+    else if (reply.error !== "wrong-site" && reply.error !== "no-page" && result.error === "no-page") result = { error: reply.error };
+  };
   try {
     const tabs = (await api.tabs.query({})).filter((tab) => /^https?:/.test(tab.url || ""));
     tabs.sort((a, b) => (b.active - a.active) || ((b.lastAccessed || 0) - (a.lastAccessed || 0)));
-    for (const tab of tabs) {
-      const reply = await fillTab(tab, { uuid, vault }, false);
-      if (reply.ok && reply.filled) {
-        result = { ok: true, url: tab.url };
-        break;
+    search: for (const tab of tabs) {
+      const frames = await loginFrames(tab);
+      for (const frame of frames) {
+        const reply = await fillTab(tab, { uuid, vault }, false, frame);
+        if (reply.ok && reply.filled) {
+          result = { ok: true, url: tab.url };
+          break search;
+        }
+        note(reply, tab);
+        if (reply.locked) break search;
       }
-      if (reply.ok) result = { error: "no-field", url: tab.url };
-      else if (reply.locked) result = { error: "locked" };
-      else if (reply.error !== "wrong-site" && reply.error !== "no-page" && result.error === "no-page") result = { error: reply.error };
+      // Sin formulario a la vista en ningún marco: se pregunta por la página para saber si es la web de la cuenta
+      // (y decir al agente que vaya al formulario) o es otra.
+      if (!frames.some((frame) => frame.frameId === 0)) note(await fillTab(tab, { uuid, vault }, false), tab);
+      if (result.error === "locked") break;
     }
   } catch {
     result = { error: "failed" };
