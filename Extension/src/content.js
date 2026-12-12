@@ -879,6 +879,11 @@
       fillForm(active && formInfo(active)?.kind === "card" ? active : null, "card", message.values || {}, true);
       return;
     }
+    // ¿Hay un campo de inicio de sesión a la vista en este marco? (hush_fill busca el marco del formulario).
+    if (message?.type === "hush-probe") {
+      sendResponse({ field: !!firstLoginField() });
+      return;
+    }
     if (message?.type !== "hush-fill") return;
     // Solo la página para la que se pidió: si la pestaña ha cambiado de web entretanto, no se rellena.
     if (message.origin !== location.origin) return;
