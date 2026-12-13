@@ -100,6 +100,14 @@ func ask(_ request: [String: Any]) -> [String: Any] {
     return ["error": "offline"]
 }
 
+/// `browse` del PATH del agente (o donde lo deja `browse install`): Hush lo usa para rellenar en la pestaña que le pasan.
+func findBrowse() -> String? {
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+    let folders = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init) + ["\(home)/.local/bin"]
+    return folders.map { ($0 as NSString).expandingTildeInPath + "/browse" }
+        .first { $0.hasPrefix("/") && FileManager.default.isExecutableFile(atPath: $0) }
+}
+
 // MARK: Herramientas MCP
 
 /// Campos que comparten hush_save y hush_update.
@@ -137,10 +145,13 @@ let tools: [[String: Any]] = [
     ],
     [
         "name": "hush_fill",
-        "description": "Log in on a website without seeing the password: Hush fills the username and password of this entry into the login form of an open browser tab for that site (the browser needs the Hush extension). First open the login page, then call this with the `id` from hush_search, then submit the form yourself. The user confirms with Touch ID first (valid 10 minutes per entry), so the call may wait for them. If the site then asks for a 2FA code, get it with hush_get.",
+        "description": "Log in on a website without seeing the password. Open the login page with browse, then call this with the `id` from hush_search and the browse `tab` id: Hush types the username and password of this entry into the login form of that tab itself (also inside an iframe, such as Apple's sign-in), but only if the tab and the form's frame are on a website saved in the entry. Then submit the form yourself. If only the username was filled (sign-ins that ask for the email first), continue and call hush_fill again. The user confirms with Touch ID first (valid 10 minutes per entry), so the call may wait for them. If the site then asks for a 2FA code, get it with hush_get. Without `tab`, Hush asks a browser with the Hush extension instead.",
         "inputSchema": [
             "type": "object",
-            "properties": ["id": ["type": "string", "description": "Entry id from hush_search."]],
+            "properties": [
+                "id": ["type": "string", "description": "Entry id from hush_search."],
+                "tab": ["type": "string", "description": "The browse tab id where the login page is open (the `tab` that browse returned, e.g. \"1234\" or \"work-mail\")."],
+            ],
             "required": ["id"],
         ],
     ],
@@ -205,8 +216,15 @@ func explain(_ error: String) -> String {
     case "locked": return "Hush is locked. Call hush_unlock to ask the user to unlock it, or ask them to do it."
     case "not-found": return "No entry with that id, or it is private (hidden from agents). Use hush_search to find what you can access."
     case "not-login": return "That entry is not a website login, so it cannot be filled."
-    case "no-browser": return "No browser with the Hush extension is connected. Open or reload the login page in a browser that has the Hush extension, then call hush_fill again."
-    case "no-page": return "No open tab is on a website saved in this entry. Open the site's login page first, then call hush_fill again."
+    case "no-browser": return "No browser with the Hush extension is connected. If you opened the login page with browse, call hush_fill again with its `tab`."
+    case "no-browse": return "Hush could not find or run the browse command (looked in your PATH and ~/.local/bin). Install browse, or call hush_fill without `tab` in a browser that has the Hush extension."
+    case "bad-tab": return "Invalid `tab`: pass the tab id that browse returned, e.g. 1234 or work-mail."
+    case let code where code.hasPrefix("browse-"): return "browse could not use that tab: \(code.dropFirst(7)) Nothing was filled."
+    case let code where code.hasPrefix("wrong-site-"): return "The tab is on \(code.dropFirst(11)), which is not a website saved in this entry, so Hush did not fill anything. Open the right login page in that tab or pick the right entry with hush_search."
+    case let code where code.hasPrefix("wrong-frame-"): return "The login form is in a frame from \(code.dropFirst(12)), which is not a website saved in this entry, so Hush did not fill it."
+    case "changed": return "The page changed while Hush was filling. Wait for the login page to finish loading, then call hush_fill again."
+    case "fill-failed": return "Hush could not fill the form in that tab. Reload the login page and call hush_fill again."
+    case "no-page": return "No open tab is on a website saved in this entry. If you opened the login page with browse, call hush_fill again with its `tab`; otherwise open the site's login page first."
     case "no-field": return "The site is open, but the page lacks a login field. Go to the login form (click \"Log in\" if needed), then call hush_fill again."
     case "use-denied": return "The user did not approve using this password. Do not retry unless the user asks you to."
     case "empty": return "That secret is empty in Hush."
@@ -236,7 +254,14 @@ func callTool(_ name: String, _ arguments: [String: Any]) -> (text: String, isEr
     switch name {
     case "hush_search": request = ["type": "search", "query": arguments["query"] as? String ?? "", "url": arguments["url"] as? String ?? ""]
     case "hush_get": request = ["type": "get", "id": arguments["id"] as? String ?? ""]
-    case "hush_fill": request = ["type": "fill", "id": arguments["id"] as? String ?? ""]
+    case "hush_fill":
+        request = ["type": "fill", "id": arguments["id"] as? String ?? ""]
+        // El tab puede llegar como número o como texto.
+        let tab = (arguments["tab"] as? String) ?? (arguments["tab"] as? Int).map(String.init) ?? ""
+        if !tab.isEmpty {
+            request["tab"] = tab
+            if let browse = findBrowse() { request["browse"] = browse }
+        }
     case "hush_secret": request = ["type": "secret", "id": arguments["id"] as? String ?? "", "field": arguments["field"] as? String ?? ""]
     case "hush_save", "hush_update":
         // Las rutas relativas son de la carpeta del agente, no de la app.
@@ -284,7 +309,7 @@ func handle(_ message: [String: Any]) {
             "protocolVersion": version,
             "capabilities": ["tools": [String: Any]()],
             "serverInfo": ["name": "hush", "version": info],
-            "instructions": "Hush is the user's password manager. Use hush_search to find a login. To log in on a website, open its login page and call hush_fill: Hush types the username and password into the page, you never see the password. To use a password or API key anywhere else (terminal, scripts, ssh…), call hush_secret and read the pipe it returns only inside the command that needs it, never printing it. hush_get gives the username, current 2FA code and notes. To create, change or delete entries (logins, API keys, notes, cards, key files like .p8) without seeing secrets, use hush_save, hush_update and hush_delete with file paths; the user confirms each with Touch ID and can always undo. Private entries are never returned.",
+            "instructions": "Hush is the user's password manager. Use hush_search to find a login. To log in on a website, open its login page with browse and call hush_fill with the entry id and the browse tab: Hush types the username and password into the page, you never see the password. To use a password or API key anywhere else (terminal, scripts, ssh…), call hush_secret and read the pipe it returns only inside the command that needs it, never printing it. hush_get gives the username, current 2FA code and notes. To create, change or delete entries (logins, API keys, notes, cards, key files like .p8) without seeing secrets, use hush_save, hush_update and hush_delete with file paths; the user confirms each with Touch ID and can always undo. Private entries are never returned.",
         ]])
     case "ping":
         send(["jsonrpc": "2.0", "id": id, "result": [String: Any]()])

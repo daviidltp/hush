@@ -239,6 +239,10 @@ final class AgentBridge {
             for vault in model.openVaults where vault.isVisibleToAgents(id) {
                 guard let entry = vault.locate(id)?.entry else { continue }
                 guard entry.kind == .login else { return ["error": "not-login"] }
+                // Con la pestaña de browse, Hush rellena él mismo, sin extensión. Sin ella, por la extensión de Hush.
+                if let tab = message["tab"] as? String, !tab.isEmpty {
+                    return await browseFill(entry, in: vault, tab: tab, browse: message["browse"] as? String, agent: agent)
+                }
                 if let refused = await confirmUse(agent, id: id, field: FieldKey.password, title: entry.title) { return refused }
                 Self.record(agent, title: entry.title, vault: vault.name)
                 return await BrowserBridge.shared.agentFill(entry, in: vault)
@@ -505,6 +509,66 @@ final class AgentBridge {
         return nil
     }
 
+    // MARK: Rellenar en una pestaña de browse
+
+    /// `hush_fill` con `tab`: Hush mira la pestaña (sin secretos), comprueba que ella y el marco del formulario son de una
+    /// web de la entrada, pide Touch ID y rellena con `browse execute`. Al agente solo le llega qué campos se rellenaron.
+    private func browseFill(_ entry: KDBX.Entry, in vault: Vault, tab: String, browse: String?, agent: Agent) async -> [String: Any] {
+        guard BrowseFill.isValidTab(tab) else { return ["error": "bad-tab"] }
+        guard let executable = BrowseRunner.locate(browse) else { return ["error": "no-browse"] }
+        let related = Preferences.relatedSites
+        let matches: (String) -> Bool = { BrowserMatch.matches(page: $0, entry: entry, related: related, resolve: { vault.resolve($0) }) }
+
+        func look() async -> Result<(BrowseFill.Frame, String), Failure> {
+            let output = await BrowseRunner.run(executable, tab: tab, script: BrowseFill.probeScript)
+            guard let output else { return .failure(Failure(code: "no-browse")) }
+            guard let result = BrowseFill.result(in: output) else { return .failure(Failure(code: "browse-\(BrowseFill.errorLine(in: output))")) }
+            switch BrowseFill.choose(BrowseFill.frames(in: result), matches: matches) {
+            case let .fill(frame, topOrigin): return .success((frame, topOrigin))
+            case let .refuse(code): return .failure(Failure(code: code))
+            }
+        }
+
+        // Primero se mira la pestaña: si no es la web de la cuenta, ni se pide Touch ID.
+        var target: (BrowseFill.Frame, String)
+        switch await look() {
+        case let .success(found): target = found
+        case let .failure(failure): return ["error": failure.code]
+        }
+        if let refused = await confirmUse(agent, id: entry.uuid, field: FieldKey.password, title: entry.title) { return refused }
+        Self.record(agent, title: entry.title, vault: vault.name)
+
+        // Mientras esperaba el Touch ID la página pudo cambiar (el paso de la contraseña de Apple): se vuelve a mirar una vez.
+        for attempt in 0..<2 {
+            if attempt > 0 {
+                switch await look() {
+                case let .success(found): target = found
+                case let .failure(failure): return ["error": failure.code]
+                }
+            }
+            let (frame, topOrigin) = target
+            let script = BrowseFill.fillScript(frame: frame, topOrigin: topOrigin,
+                                               user: vault.resolve(entry.userName), password: vault.resolve(entry.string(FieldKey.password)))
+            // La salida de este paso nunca se reenvía: solo se lee el código que devuelve el script.
+            guard let output = await BrowseRunner.run(executable, tab: tab, script: script),
+                  let result = BrowseFill.result(in: output) else { return ["error": "fill-failed"] }
+            if let filled = result["filled"] as? [String] {
+                AppModel.shared?.noteActivity()
+                AppModel.markUsed(entry.uuid, in: vault.url)
+                var reply: [String: Any] = ["filled": filled, "site": BrowseFill.host(of: frame.url)]
+                if !filled.contains("password") {
+                    reply["next"] = "Only the username was filled. Continue to the password step, then call hush_fill again with the same tab."
+                }
+                return reply
+            }
+            let code = result["error"] as? String ?? "fill-failed"
+            if code != "changed" { return ["error": code == "no-field" ? "no-field" : "fill-failed"] }
+        }
+        return ["error": "changed"]
+    }
+
+    private struct Failure: Error { let code: String }
+
     // MARK: Secretos de un solo uso
 
     nonisolated static let handOverLifetime: TimeInterval = 120
@@ -617,6 +681,43 @@ private final class AgentConnection: @unchecked Sendable {
                 offset += n
             }
             return true
+        }
+    }
+}
+
+/// Lanza `browse execute` para `hush_fill`. El script va por la entrada estándar (`--file -`): lo que lleva (la
+/// contraseña, al rellenar) no sale en la lista de procesos ni toca el disco.
+enum BrowseRunner {
+    /// La ruta que encontró `hush-agent` en el PATH del agente o, si no, donde lo instala `browse install`.
+    static func locate(_ suggested: String?) -> String? {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let candidates = [suggested, "\(home)/.local/bin/browse", "/opt/homebrew/bin/browse", "/usr/local/bin/browse"]
+        return candidates.compactMap { $0 }.first { path in
+            path.hasPrefix("/") && (path as NSString).lastPathComponent == "browse" && FileManager.default.isExecutableFile(atPath: path)
+        }
+    }
+
+    /// Salida de `browse` (normal y de errores juntas), o nil si no se pudo lanzar. Se corta a los 40 segundos.
+    static func run(_ executable: String, tab: String, script: String) async -> String? {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: executable)
+                process.arguments = ["execute", "--tab", tab, "--file", "-", "--timeoutMs", "30000"]
+                let input = Pipe(), output = Pipe()
+                process.standardInput = input
+                process.standardOutput = output
+                process.standardError = output
+                do { try process.run() } catch { return continuation.resume(returning: nil) }
+                let stop = DispatchWorkItem { if process.isRunning { process.terminate() } }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 40, execute: stop)
+                try? input.fileHandleForWriting.write(contentsOf: Data(script.utf8))
+                try? input.fileHandleForWriting.close()
+                let data = output.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                stop.cancel()
+                continuation.resume(returning: String(decoding: data, as: UTF8.self))
+            }
         }
     }
 }
