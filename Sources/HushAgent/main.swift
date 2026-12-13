@@ -224,7 +224,7 @@ func explain(_ error: String) -> String {
     case let code where code.hasPrefix("wrong-frame-"): return "The login form is in a frame from \(code.dropFirst(12)), which is not a website saved in this entry, so Hush did not fill it."
     case "changed": return "The page changed while Hush was filling. Wait for the login page to finish loading, then call hush_fill again."
     case "fill-failed": return "Hush could not fill the form in that tab. Reload the login page and call hush_fill again."
-    case "no-page": return "No open tab is on a website saved in this entry. Open the site's login page first, then call hush_fill again."
+    case "no-page": return "No open tab is on a website saved in this entry. If you opened the login page with browse, call hush_fill again with its `tab`; otherwise open the site's login page first."
     case "no-field": return "The site is open, but the page lacks a login field. Go to the login form (click \"Log in\" if needed), then call hush_fill again."
     case "use-denied": return "The user did not approve using this password. Do not retry unless the user asks you to."
     case "empty": return "That secret is empty in Hush."
