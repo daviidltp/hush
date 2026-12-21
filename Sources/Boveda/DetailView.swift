@@ -129,7 +129,20 @@ private struct EntryDetail: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 12) {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                identity.frame(minWidth: 160, maxWidth: .infinity, alignment: .leading)
+                actions
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                identity
+                actions.frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+    }
+
+    private var identity: some View {
+        HStack(spacing: 12) {
             EntryIcon(entry: entry, size: 48)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.title.isEmpty ? L("Sin título") : entry.title)
@@ -143,7 +156,11 @@ private struct EntryDetail: View {
                     .foregroundStyle(Theme.textTertiary)
                     .lineLimit(1)
             }
-            Spacer()
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 12) {
             IconButton(symbol: entry.isFavorite ? "star.fill" : "star", help: entry.isFavorite ? L("Quitar de favoritos") : L("Añadir a favoritos"), tint: entry.isFavorite ? Theme.amber : Theme.textSecondary) {
                 model.toggleFavorite(entry.uuid)
             }
@@ -159,6 +176,7 @@ private struct EntryDetail: View {
             .fixedSize()
             .foregroundStyle(Theme.textSecondary)
         }
+        .fixedSize()
     }
 }
 
