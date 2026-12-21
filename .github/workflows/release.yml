@@ -1,7 +1,7 @@
 name: Release
 
 # Al subir una etiqueta vX.Y.Z (igual que el archivo VERSION) se compila Hush, se firma con Developer ID,
-# Apple la notariza y queda un borrador de versión en GitHub con el .dmg, el appcast de Sparkle y los hashes.
+# Apple la notariza y queda un borrador de versión en GitHub con el .dmg, los deltas, el appcast firmado y los hashes.
 # El borrador no lo ve nadie hasta que se publica a mano.
 on:
   push:
@@ -87,32 +87,56 @@ jobs:
           spctl -a -vv -t open --context context:primary-signature "$DMG"
           rm "$RUNNER_TEMP/notary.p8"
 
-      - name: Appcast de Sparkle y hashes
+      - name: Appcast de Sparkle (firmado, con deltas) y hashes
         env:
+          GH_TOKEN: ${{ github.token }}
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          SPARKLE_MAX_DELTAS: ${{ vars.SPARKLE_MAX_DELTAS }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          DMG="dist/Hush-$VERSION.dmg"
-          SIGNATURE=$(echo "$SPARKLE_PRIVATE_KEY" | .build/artifacts/sparkle/Sparkle/bin/sign_update --ed-key-file - "$DMG")
-          URL="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/Hush-$VERSION.dmg"
-          cat > dist/appcast.xml <<XML
-          <?xml version="1.0" encoding="utf-8"?>
-          <rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
-            <channel>
-              <title>Hush</title>
-              <item>
-                <title>Hush $VERSION</title>
-                <pubDate>$(LC_ALL=C date -u "+%a, %d %b %Y %H:%M:%S +0000")</pubDate>
-                <sparkle:version>$VERSION</sparkle:version>
-                <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
-                <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-                <link>https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION</link>
-                <enclosure url="$URL" type="application/octet-stream" $SIGNATURE />
-              </item>
-            </channel>
-          </rss>
-          XML
-          (cd dist && shasum -a 256 "Hush-$VERSION.dmg" > SHA256SUMS)
+          # generate_appcast escribe el appcast con la versión nueva, lo firma (la app trae SURequireSignedFeed)
+          # y crea deltas contra las últimas versiones publicadas: quien actualiza solo descarga lo que cambia.
+          # Solo entra la versión nueva (--versions): así todas las direcciones apuntan a esta etiqueta.
+          UPDATES="$RUNNER_TEMP/updates"
+          mkdir -p "$UPDATES"
+          cp "dist/Hush-$VERSION.dmg" "$UPDATES/"
+          # La versión tiene que ser mayor que todas las publicadas (por número, no por fecha): un appcast con una
+          # versión vieja no actualizaría a nadie y, firmado, congelaría las actualizaciones hasta la siguiente.
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "VERSION ($VERSION) no es X.Y.Z"; exit 1; }
+          PUBLISHED=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 200 --json tagName --jq '.[].tagName')
+          STABLE=$( (echo "$PUBLISHED" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' || true) | sed 's/^v//' | sort -V)
+          NEWEST=$(echo "$STABLE" | tail -1)
+          if [[ -n "$NEWEST" ]]; then
+            [[ "$NEWEST" != "$VERSION" && "$(printf '%s\n%s\n' "$NEWEST" "$VERSION" | sort -V | tail -1)" == "$VERSION" ]] \
+              || { echo "La versión $VERSION no es mayor que la última publicada ($NEWEST)"; exit 1; }
+          fi
+          # Los .dmg de las versiones más altas, para los deltas. Si uno no baja, esa versión se queda sin delta
+          # (se actualiza con el .dmg entero); lo que baje a medias no entra en la carpeta.
+          # Tras rotar la clave EdDSA, pon la variable del repositorio SPARKLE_MAX_DELTAS a 0 hasta que las tres
+          # últimas versiones lleven la clave nueva (ver CONTRIBUTING.md).
+          MAX_DELTAS="${SPARKLE_MAX_DELTAS:-3}"
+          [[ "$MAX_DELTAS" =~ ^[0-9]+$ ]] || { echo "SPARKLE_MAX_DELTAS ($MAX_DELTAS) no es un número"; exit 1; }
+          for old in $(echo "$STABLE" | tail -n "$MAX_DELTAS"); do
+            OLD="$RUNNER_TEMP/old-$old"
+            if gh release download "v$old" --repo "$GITHUB_REPOSITORY" --pattern "Hush-$old.dmg" --dir "$OLD"; then
+              mv "$OLD/Hush-$old.dmg" "$UPDATES/"
+            else
+              echo "::warning::Sin .dmg de v$old: no habrá delta desde esa versión"
+            fi
+          done
+          echo "$SPARKLE_PRIVATE_KEY" | .build/artifacts/sparkle/Sparkle/bin/generate_appcast --ed-key-file - \
+            --versions "$VERSION" --maximum-deltas "$MAX_DELTAS" \
+            --download-url-prefix "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/" \
+            --link "https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION" \
+            "$UPDATES"
+          # Se comprueba con la clave PÚBLICA de la app (no con la privada de aquí): appcast firmado, que ofrezca
+          # esta versión y que el .dmg y cada delta lleven una firma válida. Si la clave de CI no es la de la app,
+          # falla aquí en vez de publicar algo que ningún Mac aceptaría.
+          OPENSSL="$(brew --prefix openssl@3)/bin/openssl" python3 -I scripts/verify-appcast.py "$UPDATES" "$VERSION"
+          cp "$UPDATES/appcast.xml" dist/
+          shopt -s nullglob
+          for delta in "$UPDATES"/*.delta; do cp "$delta" dist/; done
+          (cd dist && shasum -a 256 Hush-*.dmg *.delta > SHA256SUMS)
           cat dist/appcast.xml dist/SHA256SUMS
 
       - name: Atestación de origen
@@ -125,7 +149,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          gh release create "v$VERSION" dist/Hush-$VERSION.dmg dist/appcast.xml dist/SHA256SUMS \
+          shopt -s nullglob
+          gh release create "v$VERSION" dist/Hush-$VERSION.dmg dist/*.delta dist/appcast.xml dist/SHA256SUMS \
             --draft --title "Hush $VERSION" --generate-notes --verify-tag
 
       - name: Limpiar el llavero

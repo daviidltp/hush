@@ -117,6 +117,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let model = MainActor.assumeIsolated { AppModel.shared }
         guard let model else { return .terminateNow }
+        // Una entrada a medio editar solo vive en el editor: al salir (también al reiniciar para actualizar) se
+        // perdería sin avisar. Se pregunta antes de seguir.
+        if MainActor.assumeIsolated({ model.editing != nil && !model.confirmDiscardingEditForQuit() }) {
+            return .terminateCancel
+        }
         // Si un guardado falló (o falla ahora), los cambios se dejan en una copia aparte antes de salir.
         // Si no se pueden poner a salvo, no se sale: el aviso explica cómo guardarlos a mano.
         if !MainActor.assumeIsolated({ model.hasPendingSaves }) {

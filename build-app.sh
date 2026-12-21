@@ -26,10 +26,17 @@ SIGN_IDENTITY=${SIGN_IDENTITY:--}
 # Las versiones publicadas llevan sello de tiempo de Apple (lo exige la notarización); en local no hace falta.
 TIMESTAMP=${TIMESTAMP:---timestamp=none}
 # Actualizaciones automáticas: solo en las versiones publicadas (UPDATES=1, lo pone el flujo de GitHub).
+# Se busca cada hora (3600 s, el mínimo de Sparkle) y por defecto se descarga sola; el usuario lo cambia en Ajustes.
+# SURequireSignedFeed: el appcast también va firmado (lo firma generate_appcast); exige SUVerifyUpdateBeforeExtraction,
+# que comprueba la firma EdDSA antes de abrir el .dmg. Desde que una versión lo trae, todos los appcast deben ir firmados.
 UPDATE_KEYS=""
 [[ $UPDATES == 1 ]] && UPDATE_KEYS="<key>SUFeedURL</key><string>https://github.com/daviidltp/hush/releases/latest/download/appcast.xml</string>
 <key>SUPublicEDKey</key><string>$(<Resources/sparkle-public-key.txt)</string>
-<key>SUEnableAutomaticChecks</key><true/>"
+<key>SUEnableAutomaticChecks</key><true/>
+<key>SUScheduledCheckInterval</key><integer>3600</integer>
+<key>SUAutomaticallyUpdate</key><true/>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
+<key>SURequireSignedFeed</key><true/>"
 # La versión de pruebas usa otro identificador para no mezclar sus ajustes con la app real.
 BUNDLE_ID=com.david.boveda
 NATIVE_HOST=com.david.hush

@@ -31,3 +31,15 @@ La [guía de pruebas](docs/TESTING.md) recoge los pasos para comprobar cambios c
 4. Revisa el borrador y publícalo. Hasta entonces nadie lo ve ni le llega como actualización.
 
 Secretos del repositorio: `DEVELOPER_ID_P12`, `DEVELOPER_ID_P12_PASSWORD`, `NOTARY_KEY` (clave .p8 de App Store Connect en base64), `NOTARY_KEY_ID`, `NOTARY_ISSUER_ID` y `SPARKLE_PRIVATE_KEY`. La clave pública de Sparkle está en `Resources/sparkle-public-key.txt`.
+
+### Actualizaciones (Sparkle)
+
+- La app busca versión nueva como mucho una vez por hora (al abrirse, mientras está abierta y al despertar el Mac). Por defecto la descarga sola y ofrece «Reiniciar para actualizar»; en Ajustes › General se puede cambiar para que solo avise. Mientras una versión espera al reinicio no se buscan otras; se instala igualmente al salir de Hush.
+- El flujo `Release` crea el appcast con `generate_appcast`: lo firma con `SPARKLE_PRIVATE_KEY` y añade deltas contra las tres últimas versiones publicadas. Después `scripts/verify-appcast.py` lo comprueba con la clave **pública** de la app (`Resources/sparkle-public-key.txt`): si la clave del secreto no es la de la app, el flujo falla en vez de publicar algo que ningún Mac aceptaría. También falla si la versión no es mayor que la última publicada.
+- No edites `appcast.xml` a mano: la firma dejaría de valer y las apps lo rechazarían (`SURequireSignedFeed`).
+- Una versión de seguridad que nadie debe saltarse (por ejemplo, 0.5.2): añade `--critical-update-version 0.5.2` a `generate_appcast` en esa versión **y en las siguientes**. El appcast solo lleva la última versión, así que si la quitas, quien venga de antes de 0.5.2 recibiría la siguiente como una normal. Hush no la deja en el aviso discreto: la enseña la ventana de Sparkle. Para soltar una versión normal por tandas: `--phased-rollout-interval 86400` (Sparkle no aplica las tandas a las críticas).
+- Si se pierde o se filtra `SPARKLE_PRIVATE_KEY`:
+  1. Crea una clave nueva con `generate_keys`, pon la pública en `Resources/sparkle-public-key.txt` y guarda la privada en el secreto.
+  2. Antes de etiquetar, pon la variable del repositorio `SPARKLE_MAX_DELTAS` a `0` (Settings › Secrets and variables › Actions › Variables) y publica con el mismo certificado Developer ID, en el `.dmg` notarizado de siempre. Sparkle solo acepta el cambio de clave EdDSA en un `.dmg` notarizado firmado con el mismo certificado, nunca en un delta. Nunca cambies a la vez la clave EdDSA y el certificado.
+  3. Deja `SPARKLE_MAX_DELTAS` en `0` hasta que las tres últimas versiones publicadas lleven la clave nueva; después bórrala (vuelve a 3). Si no, el delta desde una versión con la clave vieja no pasaría la comprobación.
+  4. Cuenta con la espera: las apps instaladas rechazan el appcast firmado con la clave nueva y solo lo aceptan cuando pasan **20 días** desde el primer rechazo (`SUSignedFeedFailureExpirationInterval`). Si hay prisa (por ejemplo, la clave se filtró), avisa para que se descargue el `.dmg` a mano desde la página de versiones.
