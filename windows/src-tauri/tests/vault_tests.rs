@@ -117,12 +117,15 @@ fn edits_keep_history_in_keepass_order_with_the_database_limit() {
         let mut d = draft("Banco");
         d.id = Some(id.uuid().to_string());
         d.password = format!("clave-{n}");
+        // Solo la última versión caduca.
+        d.expires = (n == 5).then(|| "2030-01-01".to_string());
         edit::save_entry(&mut session.db, &d).unwrap();
     }
     // Guardar sin cambios no ensucia el historial.
     let mut same = draft("Banco");
     same.id = Some(id.uuid().to_string());
     same.password = "clave-5".into();
+    same.expires = Some("2030-01-01".into());
     edit::save_entry(&mut session.db, &same).unwrap();
     session.save(&f.backups).unwrap();
 
@@ -137,6 +140,7 @@ fn edits_keep_history_in_keepass_order_with_the_database_limit() {
     edit::restore_version(&mut session.db, id, 0).unwrap();
     let entry = session.db.entry(id).unwrap();
     assert_eq!(entry.get(fields::PASSWORD), Some("clave-2"));
+    assert_ne!(entry.times.expires, Some(true), "la caducidad también vuelve a la de esa versión");
     let last = entry.history.as_ref().unwrap().get_entries().last().unwrap().get(fields::PASSWORD).unwrap();
     assert_eq!(last, "clave-5");
 }

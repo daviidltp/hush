@@ -42,7 +42,9 @@
   function ensureKindFields(kind: Kind) {
     const keys = kindFields[kind];
     const existing = new Map(draft.fields.map((f) => [f.key, f]));
-    const custom = draft.fields.filter((f) => !Object.values(kindFields).flat().includes(f.key));
+    // Los campos vacíos de otro tipo (al cambiar de tipo) sobran; los que tienen datos se quedan.
+    const otherKinds = Object.values(kindFields).flat();
+    const custom = draft.fields.filter((f) => !keys.includes(f.key) && (f.value !== "" || !otherKinds.includes(f.key)));
     draft.fields = [
       ...keys.map((key) => existing.get(key) ?? { key, value: "", secret: (secretKinds[kind] ?? []).includes(key) }),
       ...custom,
@@ -52,7 +54,7 @@
   if (!draft.groupId) draft.groupId = app.vault?.root.id ?? null;
 
   const typeFields = $derived(draft.fields.filter((f) => kindFields[draft.kind].includes(f.key)));
-  const customFields = $derived(draft.fields.filter((f) => !Object.values(kindFields).flat().includes(f.key)));
+  const customFields = $derived(draft.fields.filter((f) => !kindFields[draft.kind].includes(f.key)));
 
   $effect(() => {
     const current = draft.password;

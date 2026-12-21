@@ -391,6 +391,8 @@ pub fn restore_version(db: &mut Database, id: EntryId, index: usize) -> Result<(
         current.fields = version.fields.clone();
         current.tags = version.tags.clone();
         current.custom_data = version.custom_data.clone();
+        current.times.expires = version.times.expires;
+        current.times.expiry = version.times.expiry;
         current.times.last_modification = Some(Times::now());
     }
     if let Some(limit) = limit {
