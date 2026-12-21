@@ -6,3 +6,4 @@
 - Formato KDBX: copia local de KDBXKit en `Vendor/KDBXKit` con un parche de fechas (ver [parche de fechas](../Vendor/KDBXKit/PARCHE-BOVEDA.md)). No actualizarla sin repetir el parche y los tests.
 - El proyecto iOS se genera con `cd iOS && xcodegen generate` a partir de `project.yml`. `Hush.xcodeproj` queda fuera de Git. Comparte `BovedaCore` con el Mac, y el grupo `group.com.david.hush` comparte bases y Face ID con la extensión `iOS/HushAutoFill`.
 - Guardar en el iPhone (iOS 26.2 o posterior): al entrar o registrarte, iOS pregunta dónde guardar la contraseña. Si eliges Hush, la extensión abre la base y decide con `SaveLogin`, igual que el Mac: no hace nada si ya está, ofrece actualizar si cambió y ofrece guardar si es nueva. Lo que rellena Hush no lo vuelve a preguntar iOS.
+- Windows: app aparte en `windows/` (Tauri 2, núcleo en Rust y interfaz en Svelte). Abre las mismas bases KDBX que el Mac y reutiliza sus traducciones. Consulta [su guía](../windows/README.md).

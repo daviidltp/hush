@@ -253,6 +253,44 @@ pub struct VaultView {
     pub entries: Vec<EntrySummary>,
     pub tags: Vec<String>,
     pub changed_on_disk: bool,
+    pub audit: Audit,
+}
+
+/// Auditoría local (sin red): contraseñas débiles, repetidas y entradas caducadas. Solo ids.
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Audit {
+    pub weak: Vec<String>,
+    pub duplicates: Vec<String>,
+    pub expired: Vec<String>,
+}
+
+pub fn audit(db: &Database) -> Audit {
+    let mut result = Audit::default();
+    // Se agrupan por huella, sin copiar las contraseñas.
+    let mut by_password: std::collections::HashMap<[u8; 32], Vec<String>> = std::collections::HashMap::new();
+    let now = chrono::Utc::now().naive_utc();
+    for entry in db.iter_all_entries() {
+        if in_recycle_bin(db, &entry) || kind_of(&entry) != "login" {
+            continue;
+        }
+        let id = entry.id().uuid().to_string();
+        if entry.times.expires == Some(true) && entry.times.expiry < now {
+            result.expired.push(id.clone());
+        }
+        let password = entry.fields.get(fields::PASSWORD).map(|v| v.get().as_str()).unwrap_or("");
+        if password.is_empty() {
+            continue;
+        }
+        if crate::generator::strength(password).bits < 45.0 {
+            result.weak.push(id.clone());
+        }
+        by_password.entry(crate::vault::fingerprint(password.as_bytes())).or_default().push(id);
+    }
+    let mut duplicates: Vec<String> = by_password.into_values().filter(|ids| ids.len() > 1).flatten().collect();
+    duplicates.sort();
+    result.duplicates = duplicates;
+    result
 }
 
 pub fn vault_view(db: &Database, name: String, path: String, changed_on_disk: bool) -> VaultView {
@@ -267,6 +305,7 @@ pub fn vault_view(db: &Database, name: String, path: String, changed_on_disk: bo
         entries,
         tags: tags.into_iter().collect(),
         changed_on_disk,
+        audit: audit(db),
     }
 }
 

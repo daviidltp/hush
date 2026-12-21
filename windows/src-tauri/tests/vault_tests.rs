@@ -307,3 +307,24 @@ fn demo_vault_round_trip() {
         std::fs::write(Path::new(&dir).join("saved.xml"), &saved).unwrap();
     }
 }
+
+#[test]
+fn local_audit_finds_weak_repeated_and_expired() {
+    let f = fixture();
+    let mut session = Session::create(&f.path, "Auditoría", creds()).unwrap();
+    let mut weak = draft("Débil");
+    weak.password = "1234".into();
+    let weak = edit::save_entry(&mut session.db, &weak).unwrap();
+    let a = edit::save_entry(&mut session.db, &draft("A")).unwrap();
+    let b = edit::save_entry(&mut session.db, &draft("B")).unwrap();
+    let mut old = draft("Caducada");
+    old.password = "otra-clave-larga-y-unica-99".into();
+    old.expires = Some("2020-01-01".into());
+    let old = edit::save_entry(&mut session.db, &old).unwrap();
+    let audit = model::audit(&session.db);
+    assert_eq!(audit.weak, vec![weak.uuid().to_string()]);
+    let mut dups = vec![a.uuid().to_string(), b.uuid().to_string()];
+    dups.sort();
+    assert_eq!(audit.duplicates, dups);
+    assert_eq!(audit.expired, vec![old.uuid().to_string()]);
+}

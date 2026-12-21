@@ -286,3 +286,13 @@ mod platform {
         Err(HelloError::Unavailable("solo existe en Windows".into()))
     }
 }
+
+#[cfg(all(test, windows))]
+mod tests {
+    #[test]
+    fn dpapi_round_trip() {
+        let sealed = super::platform::protect(b"registro de prueba").unwrap();
+        assert_ne!(sealed, b"registro de prueba");
+        assert_eq!(super::platform::unprotect(&sealed).unwrap(), b"registro de prueba");
+    }
+}

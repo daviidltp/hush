@@ -41,6 +41,16 @@ import Testing
         #expect(card.kind == .card)
     }
 
+    /// Abre con KDBXKit una base que haya guardado la app de Windows (por ejemplo, la demo de TESTING.md).
+    /// `HUSH_CHECK_VAULT=<ruta> HUSH_CHECK_PASSWORD_FILE=<ruta> swift test --filter WindowsCompatTests`.
+    @Test func opensVaultFromEnvironment() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let path = env["HUSH_CHECK_VAULT"], let passwordFile = env["HUSH_CHECK_PASSWORD_FILE"] else { return }
+        let password = try String(contentsOfFile: passwordFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        let vault = try Vault.open(url: URL(fileURLWithPath: path), unlock: UnlockData(masterPassword: password))
+        #expect(!vault.root.allEntries().isEmpty)
+    }
+
     @Test func writeMacFixture() throws {
         guard ProcessInfo.processInfo.environment["HUSH_WRITE_FIXTURE"] != nil else { return }
         let url = Self.fixtures.appendingPathComponent("hush-mac.kdbx")
