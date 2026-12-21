@@ -4,6 +4,7 @@ import SwiftUI
 
 /// Crear o editar una entrada. Usa el mismo borrador que el Mac (`EntryDraft`), así se guarda igual en los dos.
 struct EntryEditorView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var draft: EntryDraft
@@ -142,7 +143,7 @@ struct EntryEditorView: View {
                     }
                     .onDelete { draft.customFields.remove(atOffsets: $0) }
                     Button("Añadir campo", systemImage: "plus") {
-                        withAnimation(Theme.spring) {
+                        withAnimation(reduceMotion ? nil : Theme.spring) {
                             draft.customFields.append(.init(key: "Campo \(draft.customFields.count + 1)", value: "", protected: false))
                         }
                     }
@@ -162,7 +163,7 @@ struct EntryEditorView: View {
                             Text(String(repeating: "   ", count: item.level) + item.group.displayName).tag(item.group.uuid)
                         }
                     }
-                    Toggle("Caduca", isOn: $draft.expires.animation(Theme.spring)).tint(Theme.green)
+                    Toggle("Caduca", isOn: $draft.expires.animation(reduceMotion ? nil : Theme.spring)).tint(Theme.green)
                     if draft.expires {
                         DatePicker("Fecha", selection: $draft.expiryDate, displayedComponents: .date)
                     }

@@ -111,13 +111,16 @@ struct EntryDetailView: View {
 
     private func header(_ entry: KDBX.Entry, group: KDBX.Group) -> some View {
         VStack(spacing: 6) {
-            EntryIcon(entry: entry, size: 68)
-                .padding(.bottom, 6)
+            EntryIcon(entry: entry, size: 64)
+                .iconHalo()
+                .padding(.vertical, 14)
             Text(entry.title.isEmpty ? "Sin título" : entry.title)
                 .font(.title2.weight(.bold))
+                .accessibilityAddTraits(.isHeader)
                 .tracking(-0.3)
                 .multilineTextAlignment(.center)
             Text([URL(string: entry.url)?.host(), group.uuid == model.vault?.root.uuid ? nil : group.displayName].compactMap { $0 }.joined(separator: " · "))
+                .multilineTextAlignment(.center)
                 .font(.subheadline)
                 .foregroundStyle(Theme.textSecondary)
         }
@@ -184,6 +187,8 @@ struct EntryDetailView: View {
 
 /// Fila de un campo: etiqueta encima, valor debajo. Tocarla copia el valor.
 struct FieldRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
     struct Model {
         let label: String
         let value: String
@@ -205,7 +210,7 @@ struct FieldRow: View {
                     Text(model.secret && !revealed ? String(repeating: "•", count: min(max(model.value.count, 8), 16)) : model.value)
                         .font(model.secret ? .mono(.body) : .body)
                         .foregroundStyle(Theme.text)
-                        .lineLimit(revealed ? nil : 1)
+                        .lineLimit(revealed || (typeSize.isAccessibilitySize && !model.secret) ? nil : 1)
                         .multilineTextAlignment(.leading)
                         .contentTransition(.opacity)
                     if model.strength {
@@ -217,9 +222,10 @@ struct FieldRow: View {
                 }
                 Spacer(minLength: 0)
                 if model.secret {
-                    Button { withAnimation(Theme.spring) { revealed.toggle() } } label: {
+                    Button { withAnimation(reduceMotion ? nil : Theme.spring) { revealed.toggle() } } label: {
                         Image(systemName: revealed ? "eye.slash" : "eye")
-                            .frame(width: 36, height: 36)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(Theme.textSecondary)
@@ -241,6 +247,7 @@ struct FieldRow: View {
 
 /// Código 2FA en vivo con el anillo de los segundos que quedan.
 struct TOTPRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var app
     let totp: TOTP
 
@@ -262,7 +269,7 @@ struct TOTPRow: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
                 .contentShape(Rectangle())
-                .animation(Theme.spring, value: code)
+                .animation(reduceMotion ? nil : Theme.spring, value: code)
             }
             .buttonStyle(RowPressStyle())
             .accessibilityLabel("Código 2FA \(code)")
@@ -295,7 +302,8 @@ struct URLRow: View {
             if let link = URL(string: url.contains("://") ? url : "https://" + url), link.scheme?.hasPrefix("http") == true {
                 Link(destination: link) {
                     Image(systemName: "arrow.up.right")
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                 }
                 .foregroundStyle(Theme.textSecondary)
                 .accessibilityLabel("Abrir web")

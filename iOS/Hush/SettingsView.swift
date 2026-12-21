@@ -4,6 +4,7 @@ import SwiftUI
 
 /// Ajustes: base abierta, seguridad, autorrelleno y poco más.
 struct SettingsScreen: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @State private var confirmEmptyBin = false
@@ -130,8 +131,8 @@ struct SettingsScreen: View {
         Button(action: action) {
             LabeledContent(title) {
                 HStack(spacing: 6) {
-                    Text(value).lineLimit(1).foregroundStyle(Theme.textSecondary)
-                    Image(systemName: "pencil").font(.footnote).foregroundStyle(Theme.textTertiary)
+                    Text(value).lineLimit(typeSize.isAccessibilitySize ? nil : 2).foregroundStyle(Theme.textSecondary)
+                    Image(systemName: "pencil").font(.footnote).foregroundStyle(Theme.textTertiary).accessibilityHidden(true)
                 }
             }
         }

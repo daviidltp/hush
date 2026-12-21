@@ -76,3 +76,36 @@ extension Font {
         .system(style, design: .monospaced).weight(weight)
     }
 }
+
+/// El contorno de la superficie sigue el contraste elegido en el sistema.
+private struct SurfaceOutline: ViewModifier {
+    @Environment(\.colorSchemeContrast) private var contrast
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(contrast == .increased ? Theme.textSecondary : Theme.border,
+                              lineWidth: contrast == .increased ? 1.5 : 0.75)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    func surfaceOutline(_ radius: CGFloat = Theme.radiusLarge) -> some View {
+        modifier(SurfaceOutline(radius: radius))
+    }
+
+    /// Relieve detrás del icono, sin ampliar su zona interactiva.
+    func iconHalo() -> some View {
+        background {
+            Circle().fill(Theme.fill)
+                .padding(-6)
+                .overlay { Circle().strokeBorder(Theme.border).padding(-12) }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
