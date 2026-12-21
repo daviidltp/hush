@@ -15,8 +15,8 @@ let package = Package(
     dependencies: [
         // Copia local de KDBXKit (commit e9b8839) con un parche en las fechas; ver Vendor/KDBXKit/PARCHE-BOVEDA.md.
         .package(path: "Vendor/KDBXKit"),
-        // Actualizaciones automáticas firmadas (EdDSA) desde las versiones de GitHub.
-        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.7.0"),
+        // Actualizaciones automáticas firmadas (EdDSA) desde las versiones de GitHub. 2.9 o más: comprueba el appcast firmado.
+        .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.9.0"),
     ],
     targets: [
         .target(

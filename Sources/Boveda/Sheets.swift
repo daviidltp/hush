@@ -317,6 +317,8 @@ struct GeneralSettings: View {
                 }
             }
 
+            UpdateSettings()
+
             SettingsSection("Bases de datos") {
                 if model.recents.isEmpty {
                     SettingsRow("Ninguna")

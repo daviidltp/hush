@@ -46,7 +46,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     /// Lo que se puede buscar dentro del apartado: los títulos de sus ajustes.
     var keywords: [String] {
         switch self {
-        case .general: return [L("Abrir la última base de datos al iniciar"), L("Abrir Hush al iniciar sesión en el Mac"), L("Búsqueda rápida"), L("Logos"), L("Atajos de teclado"), L("Bases de datos")]
+        case .general: return [L("Abrir la última base de datos al iniciar"), L("Abrir Hush al iniciar sesión en el Mac"), L("Búsqueda rápida"), L("Logos"), L("Atajos de teclado"), L("Actualizaciones"), L("Bases de datos")]
         case .appearance: return [L("Tema"), L("Icono en la barra de menús"), L("Ocultar el icono del Dock"), L("Mantener la ventana encima de todo")]
         case .security: return [L("Bloqueo"), L("Portapapeles"), L("Touch ID"), L("Contraseña maestra")]
         case .audit: return [L("Filtraciones"), L("2FA"), L("SimpleLogin"), L("Alias de email")]

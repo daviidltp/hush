@@ -562,13 +562,18 @@ struct MenuBarContent: View {
         VStack(spacing: 0) {
             header
             Rectangle().fill(Theme.border).frame(height: 1)
-            Group {
-                switch tab {
-                case .vault:
-                    QuickSearchView(compact: true) { dismiss() }
-                case .generator:
-                    ScrollView { GeneratorView(onUse: nil, showsTitle: false) }
+            VStack(spacing: 0) {
+                Group {
+                    switch tab {
+                    case .vault:
+                        QuickSearchView(compact: true) { dismiss() }
+                    case .generator:
+                        ScrollView { GeneratorView(onUse: nil, showsTitle: false) }
+                    }
                 }
+                .frame(maxHeight: .infinity)
+                // Versión nueva: el mismo aviso que en la barra lateral, dentro del alto fijo del panel.
+                UpdateBanner(padding: 10) { dismiss() }
             }
             .frame(height: 400)
             Rectangle().fill(Theme.border).frame(height: 1)

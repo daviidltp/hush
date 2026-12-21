@@ -261,6 +261,7 @@ private struct SidebarView: View {
         .scrollContentBackground(.hidden)
         .background(Theme.sidebar)
         .safeAreaInset(edge: .top, spacing: 0) { SidebarHeader() }
+        .safeAreaInset(edge: .bottom, spacing: 0) { UpdateBanner(padding: 10) }
     }
 }
 
