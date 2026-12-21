@@ -51,6 +51,8 @@
       password = "";
       await app.opened(view);
     } catch (e) {
+      // El campo tiene que estar activo antes de recibir el foco para volver a escribir.
+      busy = false;
       fail(message(e));
       await focus();
       input?.select();
