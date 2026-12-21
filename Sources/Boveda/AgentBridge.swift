@@ -14,8 +14,7 @@ import Security
 ///   contraseña del Mac. Un botón no basta: un agente que maneja apps podría pulsarlo él mismo.
 /// - Nunca da lo privado (entradas o grupos marcados), la papelera ni las tarjetas.
 /// - No desbloquea solo ni alarga el bloqueo automático: si Hush se bloquea, los agentes dejan de leer.
-/// - Cada vez que un agente va a usar una contraseña o un campo protegido (hush_fill, hush_secret) te pide Touch ID,
-///   con el nombre del agente y de la cuenta. Vale 10 minutos para ese agente y esa cuenta.
+/// - Uso automático solo con permiso explícito por agente. Las entradas marcadas siempre piden confirmación.
 /// - Pueden crear entradas (hush_save, en el grupo «Agentes»), cambiarlas (hush_update) y mandarlas a la papelera
 ///   (hush_delete) sin ver lo secreto: lo secreto y los adjuntos los lee Hush de archivos. Cada escritura pide Touch ID
 ///   aparte, nunca se elimina nada del todo y cada cambio deja la versión anterior en el historial.
@@ -151,7 +150,14 @@ final class AgentBridge {
     /// Agentes aprobados: clave → nombre.
     static var approved: [String: String] {
         get { UserDefaults.standard.dictionary(forKey: approvedKey) as? [String: String] ?? [:] }
-        set { UserDefaults.standard.set(newValue, forKey: approvedKey); NotificationCenter.default.post(name: changed, object: nil) }
+        set {
+            for key in approved.keys where newValue[key] == nil {
+                AgentPermission.revoke(key)
+                shared.grants.removeAll()
+            }
+            UserDefaults.standard.set(newValue, forKey: approvedKey)
+            NotificationCenter.default.post(name: changed, object: nil)
+        }
     }
 
     struct LogItem: Identifiable {
@@ -241,11 +247,11 @@ final class AgentBridge {
                 guard entry.kind == .login else { return ["error": "not-login"] }
                 // Con la pestaña de browse, Hush rellena él mismo, sin extensión. Sin ella, por la extensión de Hush.
                 if let tab = message["tab"] as? String, !tab.isEmpty {
-                    return await browseFill(entry, in: vault, tab: tab, browse: message["browse"] as? String, agent: agent)
+                    return await browseFill(entry, in: vault.agentView, tab: tab, browse: message["browse"] as? String, agent: agent)
                 }
-                if let refused = await confirmUse(agent, id: id, field: FieldKey.password, title: entry.title) { return refused }
+                if let refused = await confirmUse(agent, entry: entry, vault: vault, field: FieldKey.password, title: entry.title) { return refused }
                 Self.record(agent, title: entry.title, vault: vault.name)
-                return await BrowserBridge.shared.agentFill(entry, in: vault)
+                return await BrowserBridge.shared.agentFill(entry, in: vault.agentView)
             }
             return ["error": "not-found"]
         case "secret":
@@ -260,7 +266,7 @@ final class AgentBridge {
                 let value = view.resolve(entry.string(key))
                 guard !value.isEmpty else { return ["error": "empty"] }
                 let what = key == FieldKey.password ? entry.title : "\(entry.title) · \(key)"
-                if let refused = await confirmUse(agent, id: id, field: key, title: what) { return refused }
+                if let refused = await confirmUse(agent, entry: entry, vault: vault, field: key, title: what) { return refused }
                 guard let path = Self.handOver(value, in: BrowserBridge.supportFolder.appending(path: "agent-secrets")) else { return ["error": "secret-failed"] }
                 Self.record(agent, title: key == FieldKey.password ? entry.title : "\(entry.title) · \(key)", vault: vault.name)
                 return ["path": path, "expires_in_seconds": Int(Self.handOverLifetime), "single_use": true]
@@ -489,11 +495,21 @@ final class AgentBridge {
         return reply.merging(["vault": vault.name, "saved": !model.unsavedURLs.contains(vault.url)]) { $1 }
     }
 
-    /// Pide Touch ID antes de que un agente use un secreto, salvo que ya lo aprobaras hace menos de 10 minutos.
-    /// Devuelve el error para el agente si no se puede usar, o nil si sí.
-    private func confirmUse(_ agent: Agent, id: UUID, field: String, title: String) async -> [String: Any]? {
-        let grant = "\(agent.key)|\(id.uuidString)|\(field)"
-        if let until = grants[grant], until > Date() { return nil }
+    private func confirmUse(_ agent: Agent, entry: KDBX.Entry, vault: Vault, field: String, title: String) async -> [String: Any]? {
+        let id = entry.uuid
+        func available() -> Bool {
+            Preferences.agentsEnabled && Self.approved[agent.key] != nil &&
+                AppModel.shared?.openVaults.contains {
+                    $0.url == vault.url && $0.isVisibleToAgents(id) &&
+                    $0.locate(id)?.entry.requiresAgentConfirmation == entry.requiresAgentConfirmation
+                } == true
+        }
+        guard available() else { return ["error": "not-found"] }
+        let automatic = AgentPermission.automatic(agent.key)
+        if !entry.needsAgentPrompt(automatic: automatic, field: field) { return nil }
+        let cacheable = !entry.requiresAgentConfirmation && !automatic
+        let grant = "\(agent.key)|\(vault.url)|\(id.uuidString)|\(field)"
+        if cacheable, let until = grants[grant], until > Date() { return nil }
         guard !confirming.contains(grant) else { return ["error": "pending"] }
         confirming.insert(grant)
         defer { confirming.remove(grant) }
@@ -505,7 +521,8 @@ final class AgentBridge {
             context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in continuation.resume(returning: ok) }
         }
         guard ok else { return ["error": "use-denied"] }
-        grants[grant] = Date().addingTimeInterval(Self.grantLifetime)
+        guard available() else { return ["error": "not-found"] }
+        if cacheable { grants[grant] = Date().addingTimeInterval(Self.grantLifetime) }
         return nil
     }
 
@@ -535,7 +552,7 @@ final class AgentBridge {
         case let .success(found): target = found
         case let .failure(failure): return ["error": failure.code]
         }
-        if let refused = await confirmUse(agent, id: entry.uuid, field: FieldKey.password, title: entry.title) { return refused }
+        if let refused = await confirmUse(agent, entry: entry, vault: vault, field: FieldKey.password, title: entry.title) { return refused }
         Self.record(agent, title: entry.title, vault: vault.name)
 
         // Mientras esperaba el Touch ID la página pudo cambiar (el paso de la contraseña de Apple): se vuelve a mirar una vez.

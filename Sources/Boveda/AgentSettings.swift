@@ -1,3 +1,4 @@
+import LocalAuthentication
 import AppKit
 import BovedaCore
 import SwiftUI
@@ -14,11 +15,19 @@ struct AgentSettings: View {
         SettingsPage(title: L("Agentes")) {
             SettingsSection {
                 SettingsToggle("Dejar que los agentes usen tus contraseñas",
-                               detail: "Buscan tus cuentas y las usan sin verlas mientras Hush esté desbloqueada. Piden Touch ID y el permiso dura 10 minutos por cuenta.",
+                               detail: "Solo mientras Hush esté desbloqueada. Guardar, modificar y borrar siempre requiere tu permiso.",
                                isOn: $enabled)
-                SettingsRow("Cómo funciona", detail: "Web, Terminal, Touch ID y lo privado, en cuatro tarjetas.") {
+                SettingsRow("Cómo funciona", detail: "Cómo se usan tus cuentas en la web y en Terminal.") {
                     Button("Ver") { onboarding = true }
                         .buttonStyle(GButtonStyle(compact: true))
+                }
+            }
+
+            if !approved.isEmpty {
+                SettingsSection("Uso automático", footer: "Actívalo solo para agentes de confianza. Podrán usar contraseñas y campos protegidos de todas las bases abiertas sin preguntar. En la ficha de cada cuenta puedes exigir Touch ID u ocultarla.") {
+                    ForEach(approved.keys.sorted(), id: \.self) { key in
+                        AgentPermissionRow(key: key, name: AgentBridge.displayName(key: key, path: approved[key] ?? key), enabled: enabled)
+                    }
                 }
             }
 
@@ -34,18 +43,6 @@ struct AgentSettings: View {
                     Image(systemName: "eye.slash")
                         .font(.ui(14))
                         .foregroundStyle(Theme.textSecondary)
-                }
-            }
-
-            SettingsSection("Agentes con permiso") {
-                if approved.isEmpty {
-                    SettingsRow("Ninguno todavía.")
-                }
-                ForEach(approved.keys.sorted(), id: \.self) { key in
-                    SettingsRow(verbatim: AgentBridge.displayName(key: key, path: approved[key] ?? key)) {
-                        Button("Quitar permiso") { AgentBridge.approved[key] = nil }
-                            .buttonStyle(GButtonStyle(compact: true))
-                    }
                 }
             }
 
@@ -80,5 +77,59 @@ struct AgentSettings: View {
     private func refresh() {
         approved = AgentBridge.approved
         log = AgentBridge.log
+    }
+}
+
+
+private struct AgentPermissionRow: View {
+    let key: String
+    let name: String
+    let enabled: Bool
+    @State private var automatic = false
+    @State private var pending = false
+    @State private var failed = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: automatic ? "checkmark.shield.fill" : "touchid")
+                .font(.ui(18, .medium))
+                .foregroundStyle(automatic ? Theme.green : Theme.textSecondary)
+                .frame(width: 34, height: 34)
+                .background(Theme.background, in: RoundedRectangle(cornerRadius: Theme.radius))
+                .contentTransition(.symbolEffect(.replace))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: name).font(.ui(13, .semibold)).lineLimit(1).truncationMode(.middle)
+                Text(automatic ? "Solo pregunta en cuentas marcadas o con referencias" : "Touch ID cada 10 minutos por cuenta y campo")
+                    .font(.ui(11.5)).foregroundStyle(Theme.textSecondary)
+            }
+            Spacer(minLength: 8)
+            if pending { ProgressView().controlSize(.small) }
+            Toggle("Uso automático", isOn: Binding(get: { automatic }, set: change))
+                .labelsHidden().toggleStyle(.switch).controlSize(.small)
+                .disabled(pending || (!enabled && !automatic))
+                .accessibilityLabel("Uso automático de \(name)")
+            Menu {
+                Button("Quitar permiso", role: .destructive) { AgentBridge.approved[key] = nil }
+            } label: { Image(systemName: "ellipsis.circle") }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().disabled(pending)
+            .accessibilityLabel("Opciones de \(name)")
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .onAppear { automatic = AgentPermission.automatic(key) }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: automatic)
+        .alert("No se pudo guardar el permiso", isPresented: $failed) { Button("Aceptar") {} }
+    }
+
+    private func change(_ value: Bool) {
+        guard value else { AgentPermission.revoke(key); automatic = false; return }
+        pending = true
+        Task {
+            defer { pending = false }
+            do { try await AgentPermission.allow(key, name: name) }
+            catch let error as LAError where [.userCancel, .appCancel, .systemCancel].contains(error.code) { return }
+            catch { failed = true }
+            automatic = AgentPermission.automatic(key)
+        }
     }
 }

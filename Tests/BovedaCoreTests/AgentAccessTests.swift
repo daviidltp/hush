@@ -4,6 +4,21 @@ import Testing
 @testable import BovedaCore
 
 @Suite struct AgentAccessTests {
+    @Test func selectiveConfirmation() throws {
+        let v = try vault().vault
+        let id = try #require(v.agentEntries.first?.uuid)
+        var entry = try #require(v.locate(id)?.entry)
+        #expect(entry.needsAgentPrompt(automatic: false, field: FieldKey.password))
+        #expect(!entry.needsAgentPrompt(automatic: true, field: FieldKey.password))
+        entry.setAgentConfirmation(true)
+        #expect(entry.needsAgentPrompt(automatic: true, field: "API key"))
+        entry.setHiddenFromAgents(true)
+        entry.setAgentConfirmation(false)
+        #expect(entry.hiddenFromAgents)
+        entry.set(FieldKey.password, "{REF:P@T:Banco}")
+        #expect(entry.needsAgentPrompt(automatic: true, field: FieldKey.password))
+    }
+
     /// GitHub (visible), Banco (privada), una tarjeta y un grupo «Personal» privado con Gmail dentro.
     private func vault() throws -> (vault: Vault, github: UUID, bank: UUID, card: UUID, gmail: UUID, personal: UUID) {
         var vault = try VaultTests.makeVault(in: try VaultTests.tempDir())

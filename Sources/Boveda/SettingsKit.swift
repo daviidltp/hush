@@ -64,6 +64,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 }
 
 struct SettingsView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("settingsPane") private var pane: SettingsPane = .general
     @State private var query = ""
 
@@ -82,6 +83,8 @@ struct SettingsView: View {
                 case .agents: AgentSettings()
                 }
             }
+            .transition(.opacity)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: pane)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.background)
         }
@@ -177,6 +180,7 @@ private struct SettingsSidebar: View {
     }
 
     private struct SidebarRow: View {
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
         let item: SettingsPane
         let selected: Bool
         let action: () -> Void
@@ -201,6 +205,8 @@ private struct SettingsSidebar: View {
             }
             .buttonStyle(.plain)
             .onHover { hovering = $0 }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hovering)
+            .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: selected)
             .accessibilityAddTraits(selected ? .isSelected : [])
         }
     }

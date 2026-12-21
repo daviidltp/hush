@@ -16,6 +16,20 @@ public enum AgentAccess {
 }
 
 public extension KDBX.Entry {
+    private static let askKey = "Hush_AgentConfirmation"
+    var requiresAgentConfirmation: Bool { customData.contains { $0.key == Self.askKey } }
+
+    mutating func setAgentConfirmation(_ enabled: Bool) {
+        customData.removeAll { $0.key == Self.askKey }
+        if enabled { customData.append(KDBX.CustomDataItem(key: Self.askKey, value: "1")) }
+    }
+
+    func needsAgentPrompt(automatic: Bool, field: String) -> Bool {
+        !automatic || requiresAgentConfirmation || [string(field), userName, url].contains {
+            $0.localizedCaseInsensitiveContains("{REF:")
+        }
+    }
+
     var hiddenFromAgents: Bool { customData.contains { $0.key == AgentAccess.hiddenKey } }
 
     mutating func setHiddenFromAgents(_ hidden: Bool) {

@@ -42,9 +42,8 @@ private struct EntryDetail: View {
                     Label("Excluida de la auditoría", systemImage: "shield.slash")
                         .font(.ui(12)).foregroundStyle(Theme.textTertiary)
                 }
-                if Preferences.agentsEnabled, entry.kind != .card, entry.hiddenFromAgents || model.vault?.isInHiddenGroup(entry.uuid) == true {
-                    Label(entry.hiddenFromAgents ? "Privada: los agentes no la ven" : "En un grupo privado: los agentes no la ven", systemImage: "eye.slash")
-                        .font(.ui(12)).foregroundStyle(Theme.textTertiary)
+                if Preferences.agentsEnabled, entry.kind != .card {
+                    AgentAccessMenu(entry: entry)
                 }
 
                 switch entry.kind {
@@ -176,6 +175,29 @@ struct SectionLabel: View {
 }
 
 /// Fila de un campo: etiqueta pequeña arriba y valor; al pulsar se copia.
+private struct CopyFieldButton: View {
+    let help: String
+    let size: CGFloat
+    let action: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var feedback = 0
+
+    var body: some View {
+        IconButton(symbol: feedback == 0 ? "doc.on.doc" : "checkmark",
+                   help: help, size: size, tint: feedback == 0 ? Theme.textSecondary : Theme.green) {
+            action()
+            feedback += 1
+        }
+        .contentTransition(.symbolEffect(.replace))
+        .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: feedback)
+        .task(id: feedback) {
+            guard feedback != 0 else { return }
+            do { try await Task.sleep(for: .seconds(1.3)) } catch { return }
+            feedback = 0
+        }
+    }
+}
+
 struct FieldRow: View {
     @Environment(AppModel.self) private var model
     let label: String
@@ -196,7 +218,7 @@ struct FieldRow: View {
             }
             Spacer()
             if !value.isEmpty {
-                IconButton(symbol: "doc.on.doc", help: L("Copiar \(copyLabel.lowercased())"), size: 26) { model.copy(value, label: copyLabel) }
+                CopyFieldButton(help: L("Copiar \(copyLabel.lowercased())"), size: 26) { model.copy(value, label: copyLabel) }
                     .opacity(hovering ? 1 : 0.55)
             }
         }
@@ -238,7 +260,7 @@ struct PasswordRow: View {
                     IconButton(symbol: reveal || model.revealPassword ? "eye.slash" : "eye", help: reveal ? L("Ocultar") : L("Mostrar (⇧⌘C)"), size: 26) {
                         if model.revealPassword { model.revealPassword = false; reveal = false } else { reveal.toggle() }
                     }
-                    IconButton(symbol: "doc.on.doc", help: L("Copiar ") + (label == label.uppercased() ? label : label.lowercased()), size: 26) { model.copy(password, label: label) }
+                    CopyFieldButton(help: L("Copiar ") + (label == label.uppercased() ? label : label.lowercased()), size: 26) { model.copy(password, label: label) }
                 }
             }
             if showStrength && !password.isEmpty {
@@ -287,7 +309,7 @@ struct URLRow: View {
             IconButton(symbol: "arrow.up.right", help: "Abrir web", size: 26) {
                 if let target = URL.fromUserInput(url) { NSWorkspace.shared.open(target) }
             }
-            IconButton(symbol: "doc.on.doc", help: "Copiar web", size: 26) { model.copy(url, label: L("Web")) }
+            CopyFieldButton(help: "Copiar web", size: 26) { model.copy(url, label: L("Web")) }
         }
         .rowPadding()
         .background(hovering ? Theme.backgroundSubtle : .clear)
@@ -323,7 +345,7 @@ struct TOTPRow: View {
                     Text("\(remaining)").font(.ui(10, .medium)).foregroundStyle(Theme.textSecondary).monospacedDigit()
                 }
                 .frame(width: 26, height: 26)
-                IconButton(symbol: "doc.on.doc", help: L("Copiar código"), size: 26) { model.copy(code, label: L("Código 2FA")) }
+                CopyFieldButton(help: L("Copiar código"), size: 26) { model.copy(code, label: L("Código 2FA")) }
             }
             .rowPadding()
         }
@@ -521,6 +543,53 @@ struct FieldLabel: View {
             if isReference {
                 Image(systemName: "link").font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.textTertiary)
                     .help("Este valor viene de otra entrada y se actualiza solo")
+            }
+        }
+    }
+}
+
+
+private struct AgentAccessMenu: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let entry: KDBX.Entry
+    private var inherited: Bool { model.vault?.isInHiddenGroup(entry.uuid) == true }
+    private var hidden: Bool { inherited || entry.hiddenFromAgents }
+    private var symbol: String { hidden ? "eye.slash" : entry.requiresAgentConfirmation ? "touchid" : "person.badge.key" }
+    private var status: LocalizedStringKey {
+        if inherited { return "Grupo privado" }
+        if hidden { return "Oculta" }
+        return entry.requiresAgentConfirmation ? "Touch ID siempre" : "Según el agente"
+    }
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Image(systemName: symbol).frame(width: 18).foregroundStyle(Theme.textSecondary)
+                .contentTransition(.symbolEffect(.replace))
+            Text("Agentes").font(.ui(12, .medium))
+            Spacer()
+            if inherited {
+                Text(status).foregroundStyle(Theme.textSecondary)
+            } else {
+                Menu {
+                    Button("Según el permiso del agente") { select(false) }
+                    Button("Pedir Touch ID siempre") { select(true) }
+                    Divider()
+                    Button("Ocultar a los agentes") { if !hidden { model.toggleAgentHiding(entry: entry.uuid) } }
+                } label: { Text(status) }
+                .menuStyle(.borderlessButton).fixedSize()
+            }
+        }
+        .font(.ui(12)).padding(.horizontal, 12).frame(minHeight: 38)
+        .background(Theme.backgroundSubtle, in: RoundedRectangle(cornerRadius: Theme.radius))
+        .animation(reduceMotion ? nil : .snappy(duration: 0.22), value: symbol)
+    }
+
+    private func select(_ ask: Bool) {
+        model.mutate { vault in
+            vault.updateEntry(entry.uuid) {
+                $0.setHiddenFromAgents(false)
+                $0.setAgentConfirmation(ask)
             }
         }
     }
