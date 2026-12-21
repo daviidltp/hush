@@ -145,7 +145,7 @@ let tools: [[String: Any]] = [
     ],
     [
         "name": "hush_fill",
-        "description": "Log in on a website without seeing the password. Open the login page with browse, then call this with the `id` from hush_search and the browse `tab` id: Hush types the username and password of this entry into the login form of that tab itself (also inside an iframe, such as Apple's sign-in), but only if the tab and the form's frame are on a website saved in the entry. Then submit the form yourself. If only the username was filled (sign-ins that ask for the email first), continue and call hush_fill again. The user confirms with Touch ID first (valid 10 minutes per entry), so the call may wait for them. If the site then asks for a 2FA code, get it with hush_get. Without `tab`, Hush asks a browser with the Hush extension instead.",
+        "description": "Log in on a website without seeing the password. Open the login page with browse, then call this with the `id` from hush_search and the browse `tab` id: Hush types the username and password of this entry into the login form of that tab itself (also inside an iframe, such as Apple's sign-in), but only if the tab and the form's frame are on a website saved in the entry. Then submit the form yourself. If only the username was filled (sign-ins that ask for the email first), continue and call hush_fill again. Hush may ask the user for Touch ID depending on their agent and account settings, so the call may wait for them. If the site then asks for a 2FA code, get it with hush_get. Without `tab`, Hush asks a browser with the Hush extension instead.",
         "inputSchema": [
             "type": "object",
             "properties": [
@@ -157,7 +157,7 @@ let tools: [[String: Any]] = [
     ],
     [
         "name": "hush_secret",
-        "description": "Use a password (or a protected field such as an API key) without seeing it, anywhere: terminal, scripts, config, ssh, a browser you drive. Returns the path of a single-use pipe that holds the secret. Read it ONLY inside the command that needs it, e.g. `mysql -p\"$(cat PATH)\"`, `printf %s \"$(cat PATH)\" | gh auth login --with-token`, or `export STRIPE_KEY=\"$(cat PATH)\"` in the same command. Never print, echo, log or save its contents, and never read it on its own. It works once and expires after 2 minutes: call hush_secret again for each use. The user confirms each use with Touch ID (valid 10 minutes per entry), so the call may wait for them. For website logins in a browser with the Hush extension, prefer hush_fill.",
+        "description": "Use a password (or a protected field such as an API key) without seeing it, anywhere: terminal, scripts, config, ssh, a browser you drive. Returns the path of a single-use pipe that holds the secret. Read it ONLY inside the command that needs it, e.g. `mysql -p\"$(cat PATH)\"`, `printf %s \"$(cat PATH)\" | gh auth login --with-token`, or `export STRIPE_KEY=\"$(cat PATH)\"` in the same command. Never print, echo, log or save its contents, and never read it on its own. It works once and expires after 2 minutes: call hush_secret again for each use. Hush may ask the user for Touch ID depending on their agent and account settings, so the call may wait for them. For website logins in a browser with the Hush extension, prefer hush_fill.",
         "inputSchema": [
             "type": "object",
             "properties": [

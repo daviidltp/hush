@@ -336,6 +336,7 @@ extension SidebarSection where Accessory == EmptyView {
 
 /// Fondo de la fila elegida: tarjeta blanca con una sombra mínima en claro y gris en oscuro.
 private struct SidebarCard: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let selected: Bool
     @Environment(\.colorScheme) private var colorScheme
 
@@ -346,6 +347,7 @@ private struct SidebarCard: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 1)
             .background(SystemHighlightRemover())
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: selected)
     }
 }
 
@@ -764,6 +766,7 @@ private struct EntryRow: View {
     @Environment(AppModel.self) private var model
     let entry: KDBX.Entry
     var listFocused = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     var selected: Bool { model.selection.contains(entry.uuid) }
@@ -780,6 +783,11 @@ private struct EntryRow: View {
                         .lineLimit(1)
                     if entry.kind != .login {
                         Image(systemName: entry.kind.symbol).font(.system(size: 9, weight: .semibold)).foregroundStyle(Theme.textTertiary)
+                    }
+                    if entry.hiddenFromAgents || entry.requiresAgentConfirmation {
+                        Image(systemName: entry.hiddenFromAgents ? "eye.slash.fill" : "touchid")
+                            .font(.ui(11, .medium)).foregroundStyle(Theme.textSecondary)
+                            .help(entry.hiddenFromAgents ? "Oculta a los agentes" : "Touch ID en cada uso de agentes")
                     }
                     if entry.isFavorite {
                         Image(systemName: "star.fill").font(.system(size: 9)).foregroundStyle(Theme.amber)
@@ -814,6 +822,7 @@ private struct EntryRow: View {
         .padding(.horizontal, 12)
         .frame(height: 64)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(selected ? Theme.selected : (hovering ? Theme.hover : .clear)))
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selected)
         // Con el teclado en la lista, la fila seleccionada lleva un borde: así se ve dónde está el foco.
         .overlay {
             if selected && listFocused {
@@ -822,6 +831,7 @@ private struct EntryRow: View {
         }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: hovering)
         .onTapGesture(count: 2) { model.edit(entry.uuid) }
         .simultaneousGesture(TapGesture().onEnded {
             model.click(entry.uuid, modifiers: NSEvent.modifierFlags)
@@ -962,6 +972,11 @@ struct EntryMenu: View {
         }
         Button(entry.excludedFromAudit ? "Incluir en la auditoría" : "Excluir de la auditoría") { model.toggleAuditExclusion(entry.uuid) }
         if entry.kind != .card {
+            if !entry.hiddenFromAgents && model.vault?.isInHiddenGroup(entry.uuid) == false {
+                Button(entry.requiresAgentConfirmation ? "Usar el permiso del agente" : "Pedir Touch ID en cada uso del agente") {
+                    model.mutate { $0.updateEntry(entry.uuid) { $0.setAgentConfirmation(!entry.requiresAgentConfirmation) } }
+                }
+            }
             Button(entry.hiddenFromAgents ? "Dejar que la vean los agentes" : "Ocultar a los agentes") { model.toggleAgentHiding(entry: entry.uuid) }
         }
         if let root = model.root {
@@ -1108,6 +1123,7 @@ private struct DatabaseTab: View {
     @Environment(AppModel.self) private var model
     let url: URL
     let active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hovering = false
 
     var body: some View {
@@ -1139,6 +1155,7 @@ private struct DatabaseTab: View {
         .contentShape(Capsule())
         .onTapGesture { model.switchTo(url) }  // Toda la pastilla es pulsable, no solo el texto.
         .onHover { hovering = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.13), value: hovering)
         .help(active ? "Base activa" : "Cambiar a esta base")
     }
 }
