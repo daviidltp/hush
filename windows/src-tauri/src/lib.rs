@@ -656,7 +656,9 @@ fn start_watcher(app: AppHandle) {
             }
             let settings = state.settings.lock().unwrap().clone();
             let idle_limit = settings.auto_lock_minutes as u64 * 60;
-            let idle = system::idle_seconds().unwrap_or_else(|| state.activity.lock().unwrap().elapsed().as_secs());
+            // Lo último entre el uso del PC y el de Hush (desbloquear cuenta como uso, aunque sea con Windows Hello).
+            let in_app = state.activity.lock().unwrap().elapsed().as_secs();
+            let idle = system::idle_seconds().map_or(in_app, |system| system.min(in_app));
             let idle_expired = idle_limit > 0 && idle >= idle_limit;
             let system_locked = settings.lock_on_session_lock && (slept || system::session_locked());
             if idle_expired || system_locked {

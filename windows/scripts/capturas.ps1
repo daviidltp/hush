@@ -8,7 +8,23 @@ param(
 )
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-$shell = New-Object -ComObject WScript.Shell
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class Ventana {
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
+    [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+    // Windows solo deja pasar al frente con un clic de verdad: se hace en la barra del título.
+    public static void Focus(IntPtr hWnd) {
+        RECT r; GetWindowRect(hWnd, out r);
+        SetCursorPos((r.Left + r.Right) / 2, r.Top + 12);
+        mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+    }
+}
+"@
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 
 function Shot([string] $name) {
@@ -25,7 +41,8 @@ function Start-Hush {
     $process = Start-Process -FilePath $Exe -PassThru
     Start-Sleep -Seconds 12
     if ($process.HasExited) { throw "Hush se ha cerrado al abrir (código $($process.ExitCode))" }
-    [void] $shell.AppActivate($process.Id)
+    $process.Refresh()
+    [Ventana]::Focus($process.MainWindowHandle)
     Start-Sleep -Seconds 1
     return $process
 }
