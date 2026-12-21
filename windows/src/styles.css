@@ -1,0 +1,306 @@
+/* Tokens de Hush: copia de Sources/Boveda/Theme.swift (Mac). Si cambian allí, cambian aquí. */
+:root {
+  --background: #ffffff;
+  --background-subtle: #f7f8fa;
+  --fill: #f0f2f5;
+  --hover: #ebedf0;
+  --selected: #e6e8ec;
+  --field: #f0f2f5;
+  --sheet: #ffffff;
+  --sidebar: #f0f2f5;
+  --sidebar-selected: #ffffff;
+  --sidebar-icon: #7d828c;
+  --border: #e6e8ec;
+  --border-strong: #d3d6dc;
+  --text: #16181d;
+  --text-secondary: #5b606b;
+  --text-tertiary: #676c77;
+  --primary: #0d0d0d;
+  --on-primary: #ffffff;
+  --blue: #0a6cff;
+  --green: #1a7f37;
+  --amber: #8f5f00;
+  --red: #cf222e;
+  --icon-blue: #2b8fd0;
+  --icon-orange: #f2762e;
+  --icon-pink: #ee4266;
+  --icon-green: #1e9450;
+  --icon-amber: #bf7400;
+  --icon-red: #d92d30;
+  --icon-purple: #8b5cf6;
+  --card-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.08);
+  --overlay: rgba(10, 12, 16, 0.28);
+  --sheet-shadow: 0 24px 64px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08);
+
+  --radius: 10px;
+  --radius-large: 16px;
+  --font: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, "SF Mono", monospace;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --background: #050505;
+  --background-subtle: #111111;
+  --fill: #181818;
+  --hover: #161616;
+  --selected: #232526;
+  --field: #111111;
+  --sheet: #101213;
+  --sidebar: #050505;
+  --sidebar-selected: #232526;
+  --sidebar-icon: #8c8c8c;
+  --border: #242424;
+  --border-strong: #383838;
+  --text: #fafafa;
+  --text-secondary: #b4b4b4;
+  --text-tertiary: #999999;
+  --primary: #ffffff;
+  --on-primary: #050505;
+  --blue: #74b9e8;
+  --green: #62c28a;
+  --amber: #f1b35b;
+  --red: #f27d78;
+  --icon-blue: #5ab0ea;
+  --icon-orange: #f5924f;
+  --icon-pink: #f26d89;
+  --icon-green: #4cc27e;
+  --icon-amber: #f1b35b;
+  --icon-red: #d92d30;
+  --icon-purple: #a78bfa;
+  --card-shadow: none;
+  --overlay: rgba(0, 0, 0, 0.6);
+  --sheet-shadow: 0 24px 64px rgba(0, 0, 0, 0.6), 0 0 0 1px #242424;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text);
+  background: var(--background);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: default;
+}
+
+input,
+textarea,
+.selectable {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+:focus-visible {
+  outline: 2px solid var(--text-tertiary);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--blue) 28%, transparent);
+}
+
+/* Barras de desplazamiento finas, como en Windows 11. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 10px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+:hover::-webkit-scrollbar-thumb {
+  background-color: var(--border-strong);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Botón píldora (GButtonStyle en Mac): principal, secundario, fantasma y peligro. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color 0.12s ease-out,
+    transform 0.2s var(--spring),
+    opacity 0.12s ease-out;
+}
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.btn:disabled {
+  opacity: 0.4;
+}
+.btn.compact {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.btn.primary {
+  background: var(--primary);
+  color: var(--on-primary);
+}
+.btn.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 86%, var(--background));
+}
+.btn.secondary {
+  background: var(--fill);
+  border-color: var(--border);
+}
+.btn.secondary:hover:not(:disabled) {
+  background: var(--hover);
+}
+.btn.ghost {
+  background: transparent;
+  color: var(--text-secondary);
+}
+.btn.ghost:hover:not(:disabled) {
+  background: var(--hover);
+}
+.btn.danger {
+  background: var(--icon-red);
+  color: #fff;
+}
+.btn.danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--icon-red) 88%, #000);
+}
+
+/* Botón de icono pequeño (IconButton en Mac). */
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  transition:
+    background-color 0.12s ease-out,
+    color 0.12s ease-out,
+    transform 0.2s var(--spring);
+  flex: none;
+}
+.icon-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.icon-btn:active:not(:disabled) {
+  transform: scale(0.92);
+}
+.icon-btn:disabled {
+  opacity: 0.35;
+}
+.icon-btn.small {
+  width: 26px;
+  height: 26px;
+}
+
+/* Campo de texto relleno, sin borde (como los del editor de Mac). */
+.field {
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  background: var(--field);
+  outline: none;
+  transition:
+    border-color 0.12s ease-out,
+    background-color 0.12s ease-out;
+}
+.field:focus {
+  border-color: var(--border-strong);
+  background: var(--background);
+}
+textarea.field {
+  height: auto;
+  min-height: 84px;
+  padding: 9px 12px;
+  resize: vertical;
+  line-height: 1.45;
+}
+.field::placeholder {
+  color: var(--text-tertiary);
+}
+
+.mono {
+  font-family: var(--mono);
+}
+
+.card {
+  background: var(--background-subtle);
+  border-radius: var(--radius-large);
+  overflow: hidden;
+}
+
+.label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+}
+
+.section-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin: 0 0 -12px;
+}
+
+.kbd {
+  font-family: var(--font);
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

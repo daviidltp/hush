@@ -41,6 +41,8 @@ To sign, put your certificate name in the `SIGN_IDENTITY` variable or in a `.sig
 
 Run tests using the [test guide](docs/TESTING.md).
 
+The Windows app (same KDBX files and design) lives in [`windows/`](windows/README.md).
+
 ## Browser extension
 
 Hush copies the extension to `~/Library/Application Support/Hush/Extension` and registers the native messaging bridge in the installed browsers. Instructions are in **Ajustes → Navegadores** (Settings → Browsers).
