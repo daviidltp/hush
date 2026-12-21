@@ -31,7 +31,8 @@ struct PrimaryButtonStyle: ButtonStyle {
             .font(.body.weight(.semibold))
             .foregroundStyle(Theme.onPrimary)
             .frame(maxWidth: .infinity)
-            .frame(height: 52)
+            .padding(.vertical, 10)
+            .frame(minHeight: 52)
             .background(Capsule().fill(Theme.primary))
             .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
@@ -68,6 +69,7 @@ struct Card<Content: View>: View {
         VStack(spacing: 0) { content }
             .background(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous).fill(Theme.backgroundSubtle))
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous))
+            .surfaceOutline()
     }
 }
 
@@ -76,7 +78,8 @@ struct SectionLabel: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.footnote.weight(.medium))
+            .accessibilityAddTraits(.isHeader)
+            .font(.footnote.weight(.semibold))
             .foregroundStyle(Theme.textTertiary)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 6)
@@ -109,6 +112,7 @@ struct EntryAvatar: View {
 
 /// Píldora de filtro (grupos). La elegida va en sólido, como el botón principal.
 struct FilterChip: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
     var symbol: String?
     var tint: Color?
@@ -128,8 +132,13 @@ struct FilterChip: View {
                     .foregroundStyle(selected ? Theme.onPrimary : Theme.textSecondary)
             }
                 .padding(.horizontal, 14)
-                .frame(height: 34)
-                .background(Capsule().fill(selected ? Theme.primary : Theme.fill))
+                .padding(.vertical, 7)
+                .frame(minHeight: 36)
+                .background(Capsule().fill(selected ? Theme.primary : Theme.backgroundSubtle))
+                .overlay { Capsule().strokeBorder(selected ? Color.clear : Theme.border) }
+                .padding(.vertical, 4)
+                .contentShape(Rectangle())
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selected)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -138,6 +147,7 @@ struct FilterChip: View {
 
 /// Barra fina de fortaleza o de progreso.
 struct MeterBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let fraction: Double
     var tint: Color = Theme.green
 
@@ -149,12 +159,13 @@ struct MeterBar: View {
             }
         }
         .frame(height: 5)
-        .animation(Theme.spring, value: fraction)
+        .animation(reduceMotion ? nil : Theme.spring, value: fraction)
     }
 }
 
 /// Anillo que se vacía con los segundos que le quedan al código 2FA.
 struct CountdownRing: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let fraction: Double
     var size: CGFloat = 26
 
@@ -166,7 +177,7 @@ struct CountdownRing: View {
                 .rotationEffect(.degrees(-90))
         }
         .frame(width: size, height: size)
-        .animation(.linear(duration: 1), value: fraction)
+        .animation(reduceMotion ? nil : .linear(duration: 1), value: fraction)
     }
 }
 
@@ -192,14 +203,16 @@ struct ToastHost: ViewModifier {
                 }
                 .foregroundStyle(Theme.text)
                 .padding(.horizontal, 18)
-                .frame(height: 46)
+                .padding(.vertical, 10)
+                .frame(minHeight: 46)
+                .accessibilityElement(children: .combine)
                 .glassEffect(.regular, in: .capsule)
                 .padding(.bottom, 96)
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity).combined(with: .scale(scale: 0.9)))
                 .id(toast.id)
                 .task(id: toast.id) {
                     try? await Task.sleep(for: .seconds(2))
-                    withAnimation(Theme.spring) { self.toast = nil }
+                    withAnimation(reduceMotion ? nil : Theme.spring) { self.toast = nil }
                 }
                 .accessibilityAddTraits(.updatesFrequently)
             }
@@ -248,7 +261,8 @@ struct SecondaryButtonStyle: ButtonStyle {
             .font(.body.weight(.semibold))
             .foregroundStyle(Theme.text)
             .frame(maxWidth: .infinity)
-            .frame(height: 52)
+            .padding(.vertical, 10)
+            .frame(minHeight: 52)
             .background(Capsule().fill(Theme.fill))
             .opacity(enabled ? (configuration.isPressed ? 0.75 : 1) : 0.4)
             .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)

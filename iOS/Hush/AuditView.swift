@@ -4,6 +4,8 @@ import SwiftUI
 
 /// Auditoría: resumen en tarjetas; cada una abre la lista de entradas de ese apartado.
 struct AuditScreen: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
 
     enum Category: String, CaseIterable, Identifiable {
@@ -97,6 +99,8 @@ struct AuditScreen: View {
 
     /// Tarjeta de un apartado: círculo de color con el icono, título, explicación y el número grande.
     /// Todas iguales; tocarla abre la lista.
+    @ScaledMetric(relativeTo: .footnote) private var subtitleHeight: CGFloat = 34
+
     private func card(_ category: Category, audit: Audit) -> some View {
         let count = category.ids(audit).count
         let subtitle = category == .pwned ? pwnedSubtitle : category.subtitle
@@ -112,7 +116,9 @@ struct AuditScreen: View {
                         Text(subtitle)
                             .font(.footnote)
                             .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(2, reservesSpace: true)
+                            .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(minHeight: subtitleHeight, alignment: .topLeading)
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right")
@@ -122,9 +128,10 @@ struct AuditScreen: View {
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text("\(count)")
-                        .font(.system(size: 30, weight: .bold).monospacedDigit())
+                        .font(.title.weight(.bold).monospacedDigit())
                         .foregroundStyle(Theme.text)
-                        .contentTransition(.numericText())
+                        .contentTransition(reduceMotion ? .identity : .numericText())
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: count)
                     Text(count == 1 ? "contraseña" : "contraseñas")
                         .font(.body.weight(.medium))
                         .foregroundStyle(Theme.textSecondary)
@@ -133,6 +140,7 @@ struct AuditScreen: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous).fill(Theme.backgroundSubtle))
+            .surfaceOutline()
             .contentShape(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous))
         }
         .buttonStyle(TilePressStyle())
@@ -151,6 +159,7 @@ struct AuditScreen: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
             .background(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous).fill(Theme.backgroundSubtle))
+            .surfaceOutline()
             .contentShape(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous))
         }
         .buttonStyle(TilePressStyle())

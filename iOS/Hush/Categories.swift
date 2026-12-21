@@ -123,6 +123,7 @@ extension AppModel {
 
 /// Una categoría a pantalla completa (desde las carpetas o la búsqueda).
 struct CategoryScreen: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
     let category: EntryCategory
     @State private var editing: EntryDraft?
@@ -147,7 +148,7 @@ struct CategoryScreen: View {
         .contentMargins(.top, 12, for: .scrollContent)
         .contentMargins(.bottom, AddEntryButton.clearance, for: .scrollContent)
         .background(HushBackground())
-        .animation(Theme.spring, value: entries.map(\.uuid))
+        .animation(reduceMotion ? nil : Theme.spring, value: entries.map(\.uuid))
         .navigationTitle(category.title)
         .overlay(alignment: .bottomTrailing) {
             if category != .trash { AddEntryButton { newEntry() } }
@@ -165,16 +166,17 @@ struct CategoryScreen: View {
 
 /// Cuadrícula de categorías de la búsqueda vacía: icono en un círculo de color, número y nombre.
 struct CategoryGrid: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppModel.self) private var model
     let categories: [EntryCategory]
     /// Botones y no enlaces: dentro de una lista, un enlace pinta su flecha al lado de cada tarjeta.
     @Binding var selection: EntryCategory?
 
     var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 12) {
             ForEach(categories, id: \.self) { category in
                 Button { selection = category } label: { tile(category) }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TilePressStyle())
                     .accessibilityAddTraits(.isLink)
             }
         }
@@ -196,12 +198,13 @@ struct CategoryGrid: View {
             Text(category.title)
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Theme.text)
-                .lineLimit(1)
+                .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                 .minimumScaleFactor(0.85)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Theme.radius + 4, style: .continuous).fill(Theme.backgroundSubtle))
+        .surfaceOutline(Theme.radius + 4)
         .contentShape(RoundedRectangle(cornerRadius: Theme.radius + 4, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(category.title), \(model.entries(in: category).count)")
@@ -233,6 +236,7 @@ struct AddEntryButton: View {
 
 /// Píldoras de categorías de la raíz en «Carpetas»: «Todas» deja ver las carpetas; las demás filtran.
 struct CategoryChips: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var selection: EntryCategory
 
     var body: some View {
@@ -240,7 +244,7 @@ struct CategoryChips: View {
             HStack(spacing: 8) {
                 ForEach([EntryCategory.all] + EntryCategory.browsable, id: \.self) { category in
                     FilterChip(title: category.shortTitle, symbol: category.symbol, tint: category.tint, selected: selection == category) {
-                        withAnimation(Theme.spring) { selection = category }
+                        withAnimation(reduceMotion ? nil : Theme.spring) { selection = category }
                     }
                 }
             }

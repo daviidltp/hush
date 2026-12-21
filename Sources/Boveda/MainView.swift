@@ -648,7 +648,13 @@ private struct EntryListView: View {
                     .font(.ui(20, .semibold))
                     .tracking(-0.3)
                     .lineLimit(1)
-                Text("\(entries.count)").font(.ui(14)).foregroundStyle(Theme.textTertiary)
+                Text("\(entries.count)")
+                    .font(.ui(12, .medium).monospacedDigit())
+                    .foregroundStyle(Theme.textSecondary)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Theme.fill, in: Capsule())
+                    .contentTransition(.numericText())
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: entries.count)
                 Spacer()
                 if model.sidebar == .recycleBin, !entries.isEmpty {
                     Button("Vaciar") { model.confirmEmptyRecycleBin() }.buttonStyle(GButtonStyle(kind: .secondary, compact: true))
@@ -775,7 +781,7 @@ private struct EntryRow: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            EntryIcon(entry: entry, size: 38)
+            EntryIcon(entry: entry, size: 42)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
                     Text(entry.title.isEmpty ? L("Sin título") : entry.title)
@@ -787,6 +793,7 @@ private struct EntryRow: View {
                     if entry.hiddenFromAgents || entry.requiresAgentConfirmation {
                         Image(systemName: entry.hiddenFromAgents ? "eye.slash.fill" : "touchid")
                             .font(.ui(11, .medium)).foregroundStyle(Theme.textSecondary)
+                            .accessibilityLabel(entry.hiddenFromAgents ? "Oculta a los agentes" : "Touch ID en cada uso de agentes")
                             .help(entry.hiddenFromAgents ? "Oculta a los agentes" : "Touch ID en cada uso de agentes")
                     }
                     if entry.isFavorite {
@@ -820,13 +827,20 @@ private struct EntryRow: View {
             .frame(maxWidth: 140, alignment: .trailing)
         }
         .padding(.horizontal, 12)
-        .frame(height: 64)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(selected ? Theme.selected : (hovering ? Theme.hover : .clear)))
+        .frame(minHeight: 68)
+        .background(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous)
+            .fill(selected ? Theme.selected : (hovering ? Theme.hover : .clear)))
+        .overlay(alignment: .leading) {
+            if selected {
+                Capsule().fill(Theme.text).frame(width: 3, height: 22)
+                    .padding(.leading, 3).transition(.opacity)
+            }
+        }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: selected)
         // Con el teclado en la lista, la fila seleccionada lleva un borde: así se ve dónde está el foco.
         .overlay {
             if selected && listFocused {
-                RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.textTertiary)
+                RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous).strokeBorder(Theme.text, lineWidth: 1.5)
             }
         }
         .contentShape(Rectangle())
@@ -1004,13 +1018,18 @@ private struct EmptyState: View {
         VStack(spacing: 10) {
             Spacer()
             Image(systemName: content.symbol)
-                .font(.system(size: 18))
+                .font(.system(size: 22, weight: .medium))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(width: 44, height: 44)
-                .background(Circle().fill(Theme.fill))
+                .iconHalo()
+                .padding(.bottom, 16)
+                .accessibilityHidden(true)
             Text(content.title)
-                .font(.ui(14, .semibold))
+                .accessibilityAddTraits(.isHeader)
+                .font(.ui(16, .semibold))
             Text(content.detail)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 280)
                 .font(.ui(13))
                 .foregroundStyle(Theme.textSecondary)
             if case let .audit(kind) = model.sidebar, let gap = model.auditGap(kind), !gap.pending {

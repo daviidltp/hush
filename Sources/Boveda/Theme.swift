@@ -44,7 +44,7 @@ enum Theme {
     static let iconRed = dynamic(light: 0xD92D30, dark: 0xD92D30)
 
     static let radius: CGFloat = 10
-    static let radiusLarge: CGFloat = 16
+    static let radiusLarge: CGFloat = 18
 
     static func dynamic(light: UInt32, dark: UInt32) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -110,7 +110,7 @@ struct GButtonStyle: ButtonStyle {
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
                 .contentShape(Capsule())
                 .onHover { hovering = $0 }
-                .animation(.spring(response: 0.2, dampingFraction: 0.8), value: configuration.isPressed)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: configuration.isPressed)
                 .animation(.easeOut(duration: 0.12), value: hovering)
         }
 
@@ -184,7 +184,7 @@ struct GField<Content: View>: View {
             .padding(.horizontal, 12)
             .frame(minHeight: 36)
             .background(RoundedRectangle(cornerRadius: 12).fill(Theme.field))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? Theme.borderStrong : .clear))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? Theme.textSecondary : .clear, lineWidth: 1.5))
             .animation(.easeOut(duration: 0.12), value: focused)
     }
 }
@@ -233,6 +233,39 @@ private extension Edge {
         case .bottom: return .bottom
         case .leading: return .leading
         case .trailing: return .trailing
+        }
+    }
+}
+
+/// El contorno de la superficie sigue el contraste elegido en el sistema.
+private struct SurfaceOutline: ViewModifier {
+    @Environment(\.colorSchemeContrast) private var contrast
+    let radius: CGFloat
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(contrast == .increased ? Theme.textSecondary : Theme.border,
+                              lineWidth: contrast == .increased ? 1.5 : 0.75)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+extension View {
+    func surfaceOutline(_ radius: CGFloat = Theme.radiusLarge) -> some View {
+        modifier(SurfaceOutline(radius: radius))
+    }
+
+    /// Relieve detrás del icono, sin ampliar su zona interactiva.
+    func iconHalo() -> some View {
+        background {
+            Circle().fill(Theme.fill)
+                .padding(-6)
+                .overlay { Circle().strokeBorder(Theme.border).padding(-12) }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 }

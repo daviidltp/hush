@@ -15,6 +15,7 @@ struct PasswordStrengthInfo {
 
 /// Generador: contraseña en grande con copiar y regenerar, y las opciones debajo.
 struct GeneratorPanel: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppModel.self) private var model
     @Binding var value: String
     /// En la hoja del editor no hace falta: allí está «Usar contraseña».
@@ -29,8 +30,7 @@ struct GeneratorPanel: View {
                     .font(.mono(.title3, weight: .medium))
                     .foregroundStyle(Theme.text)
                     .multilineTextAlignment(.center)
-                    .lineLimit(4)
-                    .minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, minHeight: 72)
                     .contentTransition(.opacity)
                     .textSelection(.enabled)
@@ -43,8 +43,12 @@ struct GeneratorPanel: View {
             }
             .padding(20)
             .background(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous).fill(Theme.backgroundSubtle))
+            .surfaceOutline()
 
-            HStack(spacing: 10) {
+            let actions = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(spacing: 10))
+                : AnyLayout(HStackLayout(spacing: 10))
+            actions {
                 Button { regenerate() } label: { Label("Otra", systemImage: "arrow.clockwise") }
                     .buttonStyle(SecondaryButtonStyle())
                 if showsCopy {

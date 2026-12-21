@@ -277,12 +277,13 @@ struct UnlockView: View {
 
     /// Icono de la app a la izquierda del nombre de la base.
     private var vaultTitle: some View {
-        HStack(spacing: 12) {
+        VStack(spacing: 22) {
             // El icono de macOS trae margen transparente: a 56 pt la llave se ve a la altura del nombre.
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
                 .interpolation(.high)
                 .frame(width: 56, height: 56)
+                .iconHalo()
                 .accessibilityHidden(true)
             vaultName
         }
@@ -291,7 +292,7 @@ struct UnlockView: View {
     /// Nombre de la base. Si hay más de una, al pulsarlo se elige otra.
     @ViewBuilder
     private var vaultName: some View {
-        let title = Text(name).font(.ui(40, .semibold)).tracking(-1.2).foregroundStyle(Theme.text)
+        let title = Text(name).font(.ui(32, .semibold)).tracking(-1.2).foregroundStyle(Theme.text)
         if model.recents.count > 1 {
             Menu {
                 ForEach(model.recents, id: \.self) { other in

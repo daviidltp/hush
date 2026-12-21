@@ -30,7 +30,7 @@ struct UnlockView: View {
     var body: some View {
         if faceID && !usePassword && !model.faceIDWantsPassword {
             FaceIDLockView(db: db) {
-                withAnimation(Theme.spring) { usePassword = true }
+                withAnimation(reduceMotion ? nil : Theme.spring) { usePassword = true }
             }
         } else {
             passwordScreen
@@ -57,8 +57,12 @@ struct UnlockView: View {
                 Spacer(minLength: focused ? 12 : 24)
 
                 VStack(spacing: 6) {
-                    AppMark(size: focused ? 52 : 72).padding(.bottom, focused ? 8 : 12)
+                    AppMark(size: focused ? 48 : 68)
+                        .iconHalo()
+                        .padding(.vertical, 12)
+                        .accessibilityHidden(true)
                     Text(db.name)
+                        .accessibilityAddTraits(.isHeader)
                         .font(.title.weight(.bold))
                         .tracking(-0.4)
                         .multilineTextAlignment(.center)
@@ -70,7 +74,7 @@ struct UnlockView: View {
                 // Con el teclado fuera no cabe todo: el botón de Face ID se esconde mientras escribes.
                 if faceID && !focused {
                     Button {
-                        withAnimation(Theme.spring) { usePassword = false }
+                        withAnimation(reduceMotion ? nil : Theme.spring) { usePassword = false }
                         Task { await model.unlockWithFaceID(db) }
                     } label: {
                         Image(systemName: model.biometrySymbol)
@@ -375,6 +379,7 @@ struct CreateDatabaseSheet: View {
 /// Bloqueo con Face ID: al abrir la app solo se ve el aviso del sistema, sin nada detrás.
 /// Si se cancela o falla, aparece lo justo para reintentar o usar la contraseña.
 struct FaceIDLockView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
     let db: SavedDatabase
@@ -426,8 +431,8 @@ struct FaceIDLockView: View {
                 ProgressView().transition(.opacity)
             }
         }
-        .animation(Theme.spring, value: model.faceIDFailed)
-        .animation(Theme.spring, value: model.busy)
+        .animation(reduceMotion ? nil : Theme.spring, value: model.faceIDFailed)
+        .animation(reduceMotion ? nil : Theme.spring, value: model.busy)
         // Se pide al aparecer y cada vez que la app vuelve de segundo plano (no tras bloquear a mano).
         // Solo con la app ya activa: al bloquear al salir esta pantalla aparece estando en segundo plano,
         // y si se pedía entonces, la petición se quedaba colgada y al volver no salía nada (pantalla en blanco).

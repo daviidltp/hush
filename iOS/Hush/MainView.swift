@@ -81,6 +81,7 @@ struct EntriesTab: View {
 }
 
 struct ChipsEntriesTab: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
     @State private var filter: EntryFilter = .all
     @State private var editing: EntryDraft?
@@ -111,7 +112,7 @@ struct ChipsEntriesTab: View {
                     Button("Cancelar", role: .cancel) {}
                     Button("Crear") {
                         if let id = model.createFolder(named: folderName, in: currentGroup) {
-                            withAnimation(Theme.spring) { filter = .group(id) }
+                            withAnimation(reduceMotion ? nil : Theme.spring) { filter = .group(id) }
                         }
                     }
                 } message: {
@@ -152,6 +153,7 @@ struct ChipsEntriesTab: View {
 }
 
 struct EntryList: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
     let entries: [KDBX.Entry]
     @Binding var filter: EntryFilter
@@ -183,13 +185,14 @@ struct EntryList: View {
         .scrollContentBackground(.hidden)
         .contentMargins(.bottom, AddEntryButton.clearance, for: .scrollContent)
         .background(HushBackground())
-        .animation(Theme.spring, value: entries.map(\.uuid))
+        .animation(reduceMotion ? nil : Theme.spring, value: entries.map(\.uuid))
         .refreshable { await model.reload() }
     }
 }
 
 /// Píldoras de grupos encima de la lista.
 struct GroupChips: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
     @Binding var filter: EntryFilter
     @State private var renaming: UUID?
@@ -204,7 +207,7 @@ struct GroupChips: View {
                 ForEach(EntryCategory.browsable, id: \.self) { chip($0) }
                 ForEach(groups, id: \.uuid) { group in
                     FilterChip(title: group.displayName, symbol: "folder.fill", tint: Theme.iconBlue, selected: filter == .group(group.uuid)) {
-                        withAnimation(Theme.spring) { filter = .group(group.uuid) }
+                        withAnimation(reduceMotion ? nil : Theme.spring) { filter = .group(group.uuid) }
                     }
                     .id(EntryFilter.group(group.uuid))
                     .contextMenu {
@@ -218,7 +221,7 @@ struct GroupChips: View {
             .padding(.vertical, 2)
         }
         .scrollClipDisabled()
-        .onChange(of: filter) { _, new in withAnimation(Theme.spring) { proxy.scrollTo(new, anchor: .center) } }
+        .onChange(of: filter) { _, new in withAnimation(reduceMotion ? nil : Theme.spring) { proxy.scrollTo(new, anchor: .center) } }
         }
         .alert("Renombrar carpeta", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Nombre", text: $newName)
@@ -246,25 +249,26 @@ struct GroupChips: View {
     private func chip(_ category: EntryCategory) -> some View {
         let value = EntryFilter.category(category)
         return FilterChip(title: category.shortTitle, symbol: category.symbol, tint: category.tint, selected: filter == value) {
-            withAnimation(Theme.spring) { filter = value }
+            withAnimation(reduceMotion ? nil : Theme.spring) { filter = value }
         }
         .id(value)
     }
 }
 
 struct EntryRow: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppModel.self) private var model
     let entry: KDBX.Entry
 
     var body: some View {
         HStack(spacing: 12) {
-            EntryIcon(entry: entry)
-            VStack(alignment: .leading, spacing: 2) {
+            EntryIcon(entry: entry, size: 44)
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
                     Text(entry.title.isEmpty ? "Sin título" : entry.title)
                         .font(.body.weight(.medium))
                         .foregroundStyle(Theme.text)
-                        .lineLimit(1)
+                        .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
                     if entry.isFavorite {
                         Image(systemName: "star.fill").font(.caption2).foregroundStyle(Theme.star)
                             .accessibilityLabel("Favorito")
@@ -273,7 +277,7 @@ struct EntryRow: View {
                 Text(subtitle)
                     .font(.subheadline)
                     .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
             }
             Spacer(minLength: 0)
             if let totp = TOTP.from(entry) {
@@ -447,6 +451,7 @@ enum FolderRoute: Hashable {
 
 /// Una carpeta: sus subcarpetas arriba y sus contraseñas debajo. La raíz es «Contraseñas».
 struct FolderScreen: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
     let groupID: UUID?
     @State private var editing: EntryDraft?
@@ -538,7 +543,7 @@ struct FolderScreen: View {
         .contentMargins(.top, 12, for: .scrollContent)
         .contentMargins(.bottom, AddEntryButton.clearance, for: .scrollContent)
         .background(HushBackground())
-        .animation(Theme.spring, value: (filtered ?? contents.entries).map(\.uuid) + contents.folders.map(\.uuid))
+        .animation(reduceMotion ? nil : Theme.spring, value: (filtered ?? contents.entries).map(\.uuid) + contents.folders.map(\.uuid))
         .refreshable { await model.reload() }
         .navigationTitle(title)
         .toolbar {

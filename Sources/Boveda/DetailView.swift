@@ -15,8 +15,14 @@ struct EntryDetailView: View {
                 EntryDetail(located: located).id(located.entry.uuid)
             } else {
                 VStack(spacing: 8) {
-                    Image(systemName: "key.horizontal").font(.system(size: 18)).foregroundStyle(Theme.textTertiary)
-                    Text("Elige una entrada").font(.ui(13)).foregroundStyle(Theme.textSecondary)
+                    Image(systemName: "key.horizontal.fill")
+                        .font(.system(size: 22, weight: .medium))
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: 48, height: 48)
+                        .iconHalo()
+                        .padding(.bottom, 18)
+                        .accessibilityHidden(true)
+                    Text("Elige una entrada").font(.ui(16, .semibold)).accessibilityAddTraits(.isHeader)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -124,10 +130,11 @@ private struct EntryDetail: View {
 
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
-            EntryIcon(entry: entry, size: 40)
+            EntryIcon(entry: entry, size: 48)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.title.isEmpty ? L("Sin título") : entry.title)
-                    .font(.ui(18, .semibold))
+                    .font(.ui(20, .semibold))
+                    .accessibilityAddTraits(.isHeader)
                     .tracking(-0.3)
                     .lineLimit(2)
                     .textSelection(.enabled)
@@ -163,6 +170,7 @@ extension View {
     func card() -> some View {
         background(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous).fill(Theme.backgroundSubtle))
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusLarge, style: .continuous))
+            .surfaceOutline()
     }
 }
 
@@ -170,7 +178,7 @@ struct SectionLabel: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(.ui(12, .medium)).foregroundStyle(Theme.textSecondary).padding(.bottom, -12)
+        Text(text).accessibilityAddTraits(.isHeader).font(.ui(12, .semibold)).foregroundStyle(Theme.textSecondary).padding(.bottom, -12)
     }
 }
 
@@ -318,6 +326,7 @@ struct URLRow: View {
 }
 
 struct TOTPRow: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
     let totp: TOTP
 
@@ -341,7 +350,7 @@ struct TOTPRow: View {
                         .trim(from: 0, to: CGFloat(remaining) / CGFloat(totp.period))
                         .stroke(remaining <= 5 ? Theme.red : Theme.text, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                        .animation(.linear(duration: 1), value: remaining)
+                        .animation(reduceMotion ? nil : .linear(duration: 1), value: remaining)
                     Text("\(remaining)").font(.ui(10, .medium)).foregroundStyle(Theme.textSecondary).monospacedDigit()
                 }
                 .frame(width: 26, height: 26)
