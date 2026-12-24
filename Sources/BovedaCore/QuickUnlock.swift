@@ -75,8 +75,8 @@ public enum QuickUnlock {
     public static func enrolledDate(_ database: URL) -> Date? { enrolledDate(key: key(database)) }
     public static func forget(_ database: URL) { forget(key: key(database)) }
     public static func enroll(_ unlock: UnlockData, for database: URL) throws { try enroll(unlock, key: key(database)) }
-    public static func unlock(_ database: URL, reason: String) async throws -> UnlockData {
-        try await unlock(key: key(database), reason: reason)
+    public static func unlock(_ database: URL, reason: String, limit: TimeInterval? = nil) async throws -> UnlockData {
+        try await unlock(key: key(database), reason: reason, limit: limit)
     }
 
     public static func isEnrolled(key: String) -> Bool {
@@ -131,16 +131,21 @@ public enum QuickUnlock {
     #endif
 
     /// Pide la huella o la cara y devuelve la clave para abrir la base de datos.
-    public static func unlock(key: String, reason: String) async throws -> UnlockData {
+    /// Con `limit`, el aviso se cierra solo pasados esos segundos, como si se cancelara.
+    public static func unlock(key: String, reason: String, limit: TimeInterval? = nil) async throws -> UnlockData {
         guard let data = try? Data(contentsOf: recordURL(forKey: key)),
               let record = try? JSONDecoder().decode(Record.self, from: data) else { throw Failure.corrupted }
         let context = LAContext()
         context.localizedCancelTitle = L("Usar contraseña")
+        let timer = limit.map { seconds in
+            Task { try await Task.sleep(for: .seconds(seconds)); context.invalidate() }
+        }
+        defer { timer?.cancel() }
         do {
             _ = try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)
         } catch let error as LAError {
             switch error.code {
-            case .userCancel, .appCancel, .systemCancel, .userFallback: throw Failure.cancelled
+            case .userCancel, .appCancel, .systemCancel, .userFallback, .invalidContext: throw Failure.cancelled
             case .biometryLockout: throw Failure.unavailable(L("demasiados intentos fallidos. Escribe la contraseña."))
             case .biometryNotEnrolled, .biometryNotAvailable: throw Failure.unavailable(error.localizedDescription)
             default: throw Failure.unavailable(error.localizedDescription)

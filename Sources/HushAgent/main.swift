@@ -45,8 +45,7 @@ func connectOrLaunch() -> Int32? {
     let open = Process()
     open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
     open.arguments = ["-g", "-b", bundleID]
-    try? open.run()
-    open.waitUntilExit()
+    try? open.run()  // Sin esperar a que termine: con Hush pausada podría no volver.
     for _ in 0..<100 {
         usleep(100_000)
         if let fd = connectSocket() { return fd }
@@ -54,7 +53,9 @@ func connectOrLaunch() -> Int32? {
     return nil
 }
 
-var connection: Int32?
+/// Conexiones libres con la app. Cada llamada usa la suya, así una que espera tu Touch ID no para a las demás.
+let idleLock = NSLock()
+var idle: [Int32] = []
 
 func writeAll(_ fd: Int32, _ data: Data) -> Bool {
     data.withUnsafeBytes { buffer in
@@ -79,23 +80,68 @@ func readExactly(_ fd: Int32, _ count: Int) -> Data? {
     return data
 }
 
-/// Pregunta a la app. Si la conexión se había caído (Hush se cerró), se reintenta una vez.
-func ask(_ request: [String: Any]) -> [String: Any] {
-    guard let body = try? JSONSerialization.data(withJSONObject: request) else { return ["error": "bad-request"] }
+func frame(_ request: [String: Any]) -> Data? {
+    guard let body = try? JSONSerialization.data(withJSONObject: request) else { return nil }
     var length = UInt32(body.count).littleEndian
     var frame = Data(bytes: &length, count: 4)
     frame.append(body)
-    for _ in 0..<2 {
-        if connection == nil { connection = connectOrLaunch() }
-        guard let fd = connection else { return ["error": "offline"] }
-        if writeAll(fd, frame), let header = readExactly(fd, 4) {
-            let size = Int(header.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian })
-            if size > 0, size < 16_777_216, let reply = readExactly(fd, size) {
-                return (try? JSONSerialization.jsonObject(with: reply)) as? [String: Any] ?? ["error": "bad-reply"]
+    return frame
+}
+
+/// Espera a que haya algo que leer (o a que cuelguen). false si pasa el tiempo.
+func readable(_ fd: Int32, within seconds: Int32) -> Bool {
+    var item = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+    return poll(&item, 1, seconds * 1000) > 0
+}
+
+/// ¿Contesta Hush a algo que no necesita nada? Va por otra conexión: la de la petición está ocupada.
+func isAlive() -> Bool {
+    guard let fd = connectSocket() else { return false }
+    defer { close(fd) }
+    guard let ping = frame(["type": "ping"]), writeAll(fd, ping) else { return false }
+    return readable(fd, within: 5)
+}
+
+/// Tope de cualquier petición. La app contesta antes: su Touch ID espera como mucho 3 minutos.
+let longestWait: TimeInterval = 420
+
+/// Espera la respuesta sin un límite corto (puede haber un Touch ID abierto), pero mirando si Hush sigue viva: si macOS
+/// la ha pausado, el agente lo sabe en unos 20 segundos. Devuelve el error, o nil si ya hay respuesta.
+func waitForReply(_ fd: Int32) -> String? {
+    let start = ProcessInfo.processInfo.systemUptime
+    var misses = 0
+    while !readable(fd, within: 5) {
+        if ProcessInfo.processInfo.systemUptime - start > longestWait { return "too-slow" }
+        misses = isAlive() ? 0 : misses + 1
+        // Pudo contestar justo mientras se comprobaba.
+        if misses == 2 { return readable(fd, within: 0) ? nil : "frozen" }
+    }
+    return nil
+}
+
+/// Pregunta a la app. Si la conexión se había caído (Hush se cerró), se reintenta una vez con una nueva.
+func ask(_ request: [String: Any]) -> [String: Any] {
+    guard let message = frame(request) else { return ["error": "bad-request"] }
+    for attempt in 0..<2 {
+        let reused = attempt == 0 ? idleLock.withLock { idle.popLast() } : nil
+        guard let fd = reused ?? connectOrLaunch() else { return ["error": "offline"] }
+        // Con Hush pausada, un mensaje largo no cabe en el socket: que la escritura tampoco espere para siempre.
+        var limit = timeval(tv_sec: 20, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+        if writeAll(fd, message) {
+            if let error = waitForReply(fd) { close(fd); return ["error": error] }
+            if let header = readExactly(fd, 4) {
+                let size = Int(header.withUnsafeBytes { $0.loadUnaligned(as: UInt32.self).littleEndian })
+                if size > 0, size < 16_777_216, let reply = readExactly(fd, size) {
+                    idleLock.withLock { idle.append(fd) }
+                    return (try? JSONSerialization.jsonObject(with: reply)) as? [String: Any] ?? ["error": "bad-reply"]
+                }
             }
+        } else if errno == EAGAIN {
+            close(fd)
+            return ["error": "frozen"]
         }
         close(fd)
-        connection = nil
     }
     return ["error": "offline"]
 }
@@ -145,7 +191,7 @@ let tools: [[String: Any]] = [
     ],
     [
         "name": "hush_fill",
-        "description": "Log in on a website without seeing the password. Open the login page with browse, then call this with the `id` from hush_search and the browse `tab` id: Hush types the username and password of this entry into the login form of that tab itself (also inside an iframe, such as Apple's sign-in), but only if the tab and the form's frame are on a website saved in the entry. Then submit the form yourself. If only the username was filled (sign-ins that ask for the email first), continue and call hush_fill again. Hush may ask the user for Touch ID depending on their agent and account settings, so the call may wait for them. If the site then asks for a 2FA code, get it with hush_get. Without `tab`, Hush asks a browser with the Hush extension instead.",
+        "description": "Log in on a website without seeing the password. Open the login page with browse, then call this with the `id` from hush_search and the browse `tab` id: Hush types the username and password of this entry into the login form of that tab itself (also inside an iframe, such as Apple's sign-in), but only if the tab and the form's frame are on a website saved in the entry. Then submit the form yourself. If only the username was filled (sign-ins that ask for the email first), continue and call hush_fill again. Hush may ask the user for Touch ID depending on their agent and account settings, so the call may wait up to 3 minutes for them. If the site then asks for a 2FA code, get it with hush_get. Without `tab`, Hush asks a browser with the Hush extension instead.",
         "inputSchema": [
             "type": "object",
             "properties": [
@@ -157,7 +203,7 @@ let tools: [[String: Any]] = [
     ],
     [
         "name": "hush_secret",
-        "description": "Use a password (or a protected field such as an API key) without seeing it, anywhere: terminal, scripts, config, ssh, a browser you drive. Returns the path of a single-use pipe that holds the secret. Read it ONLY inside the command that needs it, e.g. `mysql -p\"$(cat PATH)\"`, `printf %s \"$(cat PATH)\" | gh auth login --with-token`, or `export STRIPE_KEY=\"$(cat PATH)\"` in the same command. Never print, echo, log or save its contents, and never read it on its own. It works once and expires after 2 minutes: call hush_secret again for each use. Hush may ask the user for Touch ID depending on their agent and account settings, so the call may wait for them. For website logins in a browser with the Hush extension, prefer hush_fill.",
+        "description": "Use a password (or a protected field such as an API key) without seeing it, anywhere: terminal, scripts, config, ssh, a browser you drive. Returns the path of a single-use pipe that holds the secret. Read it ONLY inside the command that needs it, e.g. `mysql -p\"$(cat PATH)\"`, `printf %s \"$(cat PATH)\" | gh auth login --with-token`, or `export STRIPE_KEY=\"$(cat PATH)\"` in the same command. Never print, echo, log or save its contents, and never read it on its own. It works once and expires after 2 minutes: call hush_secret again for each use. Hush may ask the user for Touch ID depending on their agent and account settings, so the call may wait up to 3 minutes for them. For website logins in a browser with the Hush extension, prefer hush_fill.",
         "inputSchema": [
             "type": "object",
             "properties": [
@@ -169,7 +215,7 @@ let tools: [[String: Any]] = [
     ],
     [
         "name": "hush_save",
-        "description": "Create a NEW entry in Hush (in its \"Agents\" group of the open vault) without seeing its secrets: a login, an API key, a secure note, a card, or a key/certificate file (.p8, .pem, .p12…). Secrets never go in the arguments: pass the PATH of a file that holds each one (for example the file from a secure secret prompt) and Hush reads it itself. Files to keep go in `attachments` by path (up to 20 MB each). The user confirms every save with Touch ID, so the call may wait for them. Once it returns an id you may delete the original files if the user wants them gone. Never print or read the secret files yourself.",
+        "description": "Create a NEW entry in Hush (in its \"Agents\" group of the open vault) without seeing its secrets: a login, an API key, a secure note, a card, or a key/certificate file (.p8, .pem, .p12…). Secrets never go in the arguments: pass the PATH of a file that holds each one (for example the file from a secure secret prompt) and Hush reads it itself. Files to keep go in `attachments` by path (up to 20 MB each). The user confirms every save with Touch ID, so the call may wait up to 3 minutes for them. Once it returns an id you may delete the original files if the user wants them gone. Never print or read the secret files yourself.",
         "inputSchema": [
             "type": "object",
             "properties": writeProperties.merging([
@@ -210,6 +256,9 @@ let tools: [[String: Any]] = [
 func explain(_ error: String) -> String {
     switch error {
     case "offline": return "Hush is not running and could not be opened."
+    case "frozen": return "Hush is open but not responding: macOS may have paused it because the Mac ran out of memory. Do not keep retrying. Ask the user to open Hush, or to force quit and reopen it if that does not wake it."
+    case "unanswered": return "Nobody answered Hush's Touch ID prompt in 3 minutes, so Hush did nothing. The user is probably away: go on with other work and try again when they are back."
+    case "too-slow": return "Hush took too long and the call was dropped. Check whether the change was made before trying again."
     case "disabled": return "Agent access is turned off in Hush (Settings → Agents). Ask the user to turn it on."
     case "denied": return "The user did not allow this agent to use Hush. Do not retry unless the user asks you to."
     case "pending": return "Hush is already asking the user for permission. Wait for them to answer and try again."
@@ -289,10 +338,12 @@ func callTool(_ name: String, _ arguments: [String: Any]) -> (text: String, isEr
 
 // MARK: JSON-RPC por la entrada estándar
 
+let outputLock = NSLock()
+
 func send(_ message: [String: Any]) {
     guard var data = try? JSONSerialization.data(withJSONObject: message, options: [.withoutEscapingSlashes]) else { return }
     data.append(0x0A)
-    _ = writeAll(STDOUT_FILENO, data)
+    outputLock.withLock { _ = writeAll(STDOUT_FILENO, data) }
 }
 
 func handle(_ message: [String: Any]) {
@@ -316,8 +367,11 @@ func handle(_ message: [String: Any]) {
     case "tools/list":
         send(["jsonrpc": "2.0", "id": id, "result": ["tools": tools]])
     case "tools/call":
-        let result = callTool(params["name"] as? String ?? "", params["arguments"] as? [String: Any] ?? [:])
-        send(["jsonrpc": "2.0", "id": id, "result": ["content": [["type": "text", "text": result.text]], "isError": result.isError]])
+        // Cada llamada en su hilo: mientras una espera tu Touch ID, el agente puede seguir buscando.
+        Thread.detachNewThread {
+            let result = callTool(params["name"] as? String ?? "", params["arguments"] as? [String: Any] ?? [:])
+            send(["jsonrpc": "2.0", "id": id, "result": ["content": [["type": "text", "text": result.text]], "isError": result.isError]])
+        }
     default:
         send(["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": "Method not found: \(method)"]])
     }
