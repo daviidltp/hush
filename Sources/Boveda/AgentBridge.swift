@@ -191,14 +191,20 @@ final class AgentBridge {
     // MARK: Peticiones
 
     func handle(_ message: [String: Any], from agent: Agent) async -> [String: Any] {
+        // `hush-agent` lo manda mientras espera otra respuesta, para saber si Hush sigue viva.
+        if message["type"] as? String == "ping" { return ["alive": true] }
         guard Preferences.agentsEnabled else { return ["error": "disabled"] }
         if Self.approved[agent.key] == nil {
             guard !denied.contains(agent.key) else { return ["error": "denied"] }
             guard !approving.contains(agent.key) else { return ["error": "pending"] }
             approving.insert(agent.key)
-            let allowed = await approve(agent)
+            let answer = await approve(agent)
             approving.remove(agent.key)
-            guard allowed else { denied.insert(agent.key); return ["error": "denied"] }
+            switch answer {
+            case .allowed: break
+            case .denied: denied.insert(agent.key); return ["error": "denied"]
+            case .noAnswer: return ["error": "unanswered"]
+            }
             Self.approved[agent.key] = agent.name
         }
         guard let model = AppModel.shared else { return ["error": "offline"] }
@@ -394,12 +400,11 @@ final class AgentBridge {
         guard !writing.contains(agent.key) else { return ["error": "pending"] }
         writing.insert(agent.key)
         defer { writing.remove(agent.key) }
-        NSApp.activate()
-        let context = LAContext()
-        let ok = await withCheckedContinuation { continuation in
-            context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in continuation.resume(returning: ok) }
+        switch await Self.authenticate(reason) {
+        case .allowed: return nil
+        case .denied: return ["error": "write-denied"]
+        case .noAnswer: return ["error": "unanswered"]
         }
-        return ok ? nil : ["error": "write-denied"]
     }
 
     /// La entrada que un agente quiere cambiar o borrar: tiene que poder verla y estar en la base activa.
@@ -513,14 +518,13 @@ final class AgentBridge {
         guard !confirming.contains(grant) else { return ["error": "pending"] }
         confirming.insert(grant)
         defer { confirming.remove(grant) }
-        NSApp.activate()
-        let context = LAContext()
         // macOS lo muestra como «La app Hush está intentando <esto>»: quien pide es el agente y quien da, Hush.
         let reason = L("darle a «\(agent.name)» tu contraseña de «\(title)» para que la use sin verla")
-        let ok = await withCheckedContinuation { continuation in
-            context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in continuation.resume(returning: ok) }
+        switch await Self.authenticate(reason) {
+        case .allowed: break
+        case .denied: return ["error": "use-denied"]
+        case .noAnswer: return ["error": "unanswered"]
         }
-        guard ok else { return ["error": "use-denied"] }
         guard available() else { return ["error": "not-found"] }
         if cacheable { grants[grant] = Date().addingTimeInterval(Self.grantLifetime) }
         return nil
@@ -627,13 +631,38 @@ final class AgentBridge {
     }
 
     /// Permiso para un agente nuevo: con Touch ID o la contraseña del Mac (un agente no puede ponerla por ti).
-    private func approve(_ agent: Agent) async -> Bool {
+    private func approve(_ agent: Agent) async -> Answer {
+        await Self.authenticate(L("dar a «\(agent.name)» acceso a tus cuentas"))
+    }
+
+    // MARK: Touch ID con límite
+
+    private enum Answer { case allowed, denied, noAnswer }
+
+    /// Lo que espera un Touch ID pedido por un agente. Si no estás delante, el aviso se cierra y el agente sigue con
+    /// otra cosa, en vez de quedarse esperando (y dejar el aviso abierto) hasta que vuelvas.
+    nonisolated static let answerLimit: TimeInterval = {
+        #if DEBUG
+        // Solo en la versión de pruebas: un límite corto para no esperar 3 minutos.
+        if let seconds = ProcessInfo.processInfo.environment["HUSH_TEST_ANSWER_LIMIT"].flatMap(TimeInterval.init) { return seconds }
+        #endif
+        return 180
+    }()
+
+    private static func authenticate(_ reason: String) async -> Answer {
         NSApp.activate()
         let context = LAContext()
-        let reason = L("dar a «\(agent.name)» acceso a tus cuentas")
-        return await withCheckedContinuation { continuation in
+        var expired = false
+        let limit = Task { @MainActor in
+            try await Task.sleep(for: .seconds(answerLimit))
+            expired = true
+            context.invalidate()
+        }
+        defer { limit.cancel() }
+        let ok = await withCheckedContinuation { continuation in
             context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in continuation.resume(returning: ok) }
         }
+        return ok ? .allowed : expired ? .noAnswer : .denied
     }
 }
 
@@ -657,7 +686,8 @@ private final class AgentConnection: @unchecked Sendable {
                 var reply: [String: Any] = [:]
                 let agent = agent
                 Task { @MainActor in
-                    reply = await AgentBridge.shared.handle(message, from: agent)
+                    // Si el agente ya se cansó de esperar y colgó, su petición no se atiende tarde.
+                    if !self.peerHungUp { reply = await AgentBridge.shared.handle(message, from: agent) }
                     semaphore.signal()
                 }
                 semaphore.wait()
@@ -665,6 +695,11 @@ private final class AgentConnection: @unchecked Sendable {
             }
             close(fd)
         }
+    }
+
+    private var peerHungUp: Bool {
+        var byte: UInt8 = 0
+        return recv(fd, &byte, 1, MSG_PEEK | MSG_DONTWAIT) == 0
     }
 
     private func readExactly(_ count: Int) -> Data? {

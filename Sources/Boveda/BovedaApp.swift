@@ -46,6 +46,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Cuando el Mac se queda sin memoria, macOS pausa las apps marcadas para ello (AppKit marca a todas) y no las
+        // reanuda hasta que vuelves a ellas. Hush vive en la barra de menús: se quedaba pausada horas y dejaba
+        // esperando a los agentes y a la extensión. Ocupa poco, así que pide que no la pausen.
+        _ = proc_setpcontrol(PROC_SETPC_NONE)
         // Adjuntos descifrados que pudo dejar una salida brusca (caída, apagón): fuera antes de nada.
         AttachmentTemp.clear()
         MainActor.assumeIsolated {

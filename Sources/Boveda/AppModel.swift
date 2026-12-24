@@ -610,7 +610,7 @@ final class AppModel {
                 let name = url.deletingPathExtension().lastPathComponent
                 // macOS lo muestra como «La app Hush está intentando <esto>».
                 let reason = agent.map { L("desbloquear «\(name)» porque «\($0)» quiere usar tus cuentas") } ?? "desbloquear \(name)"
-                unlock = try await QuickUnlock.unlock(url, reason: reason)
+                unlock = try await QuickUnlock.unlock(url, reason: reason, limit: agent == nil ? nil : AgentBridge.answerLimit)
             }
             busy = true
             defer { busy = false; unlockProgress = nil }
