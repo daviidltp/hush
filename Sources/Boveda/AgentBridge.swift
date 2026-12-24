@@ -682,13 +682,12 @@ private final class AgentConnection: @unchecked Sendable {
         Thread.detachNewThread { [self] in
             // hush-agent espera cada respuesta antes de mandar otra pregunta: se atienden en orden.
             while let message = readMessage() {
-                // Si el agente ya se cansó de esperar y colgó, su petición no se atiende tarde.
-                guard !peerHungUp else { break }
                 let semaphore = DispatchSemaphore(value: 0)
                 var reply: [String: Any] = [:]
                 let agent = agent
                 Task { @MainActor in
-                    reply = await AgentBridge.shared.handle(message, from: agent)
+                    // Si el agente ya se cansó de esperar y colgó, su petición no se atiende tarde.
+                    if !self.peerHungUp { reply = await AgentBridge.shared.handle(message, from: agent) }
                     semaphore.signal()
                 }
                 semaphore.wait()

@@ -125,9 +125,10 @@ func ask(_ request: [String: Any]) -> [String: Any] {
     for attempt in 0..<2 {
         let reused = attempt == 0 ? idleLock.withLock { idle.popLast() } : nil
         guard let fd = reused ?? connectOrLaunch() else { return ["error": "offline"] }
-        // Con Hush pausada, un mensaje largo no cabe en el socket: que la escritura tampoco espere para siempre.
+        // Si Hush se pausa a medias (o un mensaje largo no cabe en el socket), que leer y escribir tampoco esperen siempre.
         var limit = timeval(tv_sec: 20, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &limit, socklen_t(MemoryLayout<timeval>.size))
         if writeAll(fd, message) {
             if let error = waitForReply(fd) { close(fd); return ["error": error] }
             if let header = readExactly(fd, 4) {
