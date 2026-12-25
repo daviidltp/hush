@@ -77,7 +77,7 @@ public enum CardFill {
             .sorted { ($0.element.path.count, $0.offset) < ($1.element.path.count, $1.offset) }.map(\.element)
         guard let main = ordered.first(where: { $0.card.contains("cc-number") }) else {
             if let other = frames.first(where: { $0.card.contains("cc-number") }) { return .refuse("wrong-card-frame-\(BrowseFill.host(of: other.origin))") }
-            return .refuse("no-card-field")
+            return .refuse("card-field-missing")
         }
         var covered: Set<String> = []
         var targets: [Target] = []

@@ -55,7 +55,7 @@ import Testing
         #expect(CardFill.choose([frame([], shop), frame([0], "https://js.stripe.com.evil.net", all)]) == .refuse("wrong-card-frame-js.stripe.com.evil.net"))
         // Un Stripe dentro de un anuncio cobra para el anuncio, no para la web del aviso.
         #expect(CardFill.choose([frame([], shop), frame([0], evil), frame([0, 0], stripe, all)]) == .refuse("wrong-card-frame-js.stripe.com"))
-        #expect(CardFill.choose([frame([], shop, ["cc-csc"])]) == .refuse("no-card-field"))
+        #expect(CardFill.choose([frame([], shop, ["cc-csc"])]) == .refuse("card-field-missing"))
     }
 
     @Test func neverResolvesReferencesNorUsesThePIN() throws {
