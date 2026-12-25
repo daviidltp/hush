@@ -7,6 +7,8 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -21,16 +23,29 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      # Merging an up-to-date PR leaves main identical to what was just tested: do not run it twice.
+      - name: Already tested in the PR?
+        id: already
+        if: github.event_name == 'push'
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/already-tested.sh ci.yml
       - name: Swift
+        if: steps.already.outputs.tested != 'true'
         run: swift --version
       - name: Tests
+        if: steps.already.outputs.tested != 'true'
         run: swift test
       - name: Translations
+        if: steps.already.outputs.tested != 'true'
         run: |
           python3 scripts/i18n.py extract
           python3 scripts/i18n.py audit
           python3 scripts/i18n.py check
       - name: Extension
+        if: steps.already.outputs.tested != 'true'
         run: |
           node --check Extension/src/background.js
           node --check Extension/src/content.js
