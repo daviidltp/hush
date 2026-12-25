@@ -139,7 +139,9 @@ final class AgentBridge {
            let identifier = dict[kSecCodeInfoIdentifier as String] as? String {
             key = "team:\(team)/\(identifier)"
         }
-        return Agent(key: key, name: displayName(key: key, path: path), path: path)
+        // El nombre sale en los avisos y, sin firma, es el de una carpeta que pudo crear cualquiera.
+        let name = AgentAccess.promptText(displayName(key: key, path: path), limit: 60) ?? "?"
+        return Agent(key: key, name: name, path: path)
     }
 
     // MARK: Agentes aprobados y registro
@@ -256,7 +258,7 @@ final class AgentBridge {
                 if let tab = message["tab"] as? String, !tab.isEmpty {
                     return await browseFill(entry, in: vault.agentView, tab: tab, browse: message["browse"] as? String, agent: agent, purpose: purpose)
                 }
-                if let refused = await confirmUse(agent, entry: entry, vault: vault, field: FieldKey.password, title: entry.title, purpose: purpose) { return refused }
+                if let refused = await confirmUse(agent, entry: entry, vault: vault, field: FieldKey.password, purpose: purpose) { return refused }
                 Self.record(agent, title: entry.title, vault: vault.name)
                 return await BrowserBridge.shared.agentFill(entry, in: vault.agentView)
             }
@@ -272,8 +274,7 @@ final class AgentBridge {
                       entry.strings.contains(where: { $0.key == key }) else { return ["error": "unknown-field-\(requested)"] }
                 let value = view.resolve(entry.string(key))
                 guard !value.isEmpty else { return ["error": "empty"] }
-                let what = key == FieldKey.password ? entry.title : "\(entry.title) · \(key)"
-                if let refused = await confirmUse(agent, entry: entry, vault: vault, field: key, title: what, purpose: purpose) { return refused }
+                if let refused = await confirmUse(agent, entry: entry, vault: vault, field: key, purpose: purpose) { return refused }
                 guard let path = Self.handOver(value, in: BrowserBridge.supportFolder.appending(path: "agent-secrets")) else { return ["error": "secret-failed"] }
                 Self.record(agent, title: key == FieldKey.password ? entry.title : "\(entry.title) · \(key)", vault: vault.name)
                 return ["path": path, "expires_in_seconds": Int(Self.handOverLifetime), "single_use": true]
@@ -307,14 +308,20 @@ final class AgentBridge {
         case "save": return L("Ahora quiere guardar una cuenta nueva")
         case "update": return requestedTitle(message).map { L("Ahora quiere cambiar «\($0)»") } ?? L("Ahora quiere cambiar una cuenta")
         case "delete": return requestedTitle(message).map { L("Ahora quiere borrar «\($0)»") } ?? L("Ahora quiere borrar una cuenta")
-        default: return L("Ahora quiere que desbloquees Hush")
+        case "unlock": return L("Ahora quiere que desbloquees Hush")
+        default: return L("Ahora quiere ver la lista de tus cuentas")
         }
     }
 
     private func requestedTitle(_ message: [String: Any]) -> String? {
         guard let id = (message["id"] as? String).flatMap(UUID.init(uuidString:)) else { return nil }
         let entry = AppModel.shared?.openVaults.first { $0.isVisibleToAgents(id) }?.locate(id)?.entry
-        return AgentAccess.promptText(entry?.title, limit: 60)
+        return entry.map { Self.promptTitle($0.title) }
+    }
+
+    /// Un título o el nombre de un campo en un aviso. También los puede haber escrito un agente (hush_save, hush_update).
+    nonisolated private static func promptTitle(_ title: String) -> String {
+        AgentAccess.promptText(title, limit: 60) ?? L("Sin título")
     }
 
     // MARK: Crear, cambiar y borrar
@@ -335,6 +342,7 @@ final class AgentBridge {
 
         /// Resumen para el aviso de Touch ID, p. ej. «Mac (contraseña, 1 archivo)».
         func describe(_ title: String) -> String {
+            let title = AgentBridge.promptTitle(title)
             var parts: [String] = []
             if secrets[FieldKey.password] != nil { parts.append(L("contraseña")) }
             if attachments.count == 1 { parts.append(L("1 archivo")) } else if attachments.count > 1 { parts.append(L("\(attachments.count) archivos")) }
@@ -515,7 +523,7 @@ final class AgentBridge {
         case let .failure(failure): return ["error": failure.code]
         }
         guard vault.usesRecycleBin else { return ["error": "bin-disabled"] }
-        if let refused = await confirmWrite(agent, reason: L("mover «\(entry.title)» a la papelera como te pide «\(agent.name)»") + Self.purpose(message)) { return refused }
+        if let refused = await confirmWrite(agent, reason: L("mover «\(Self.promptTitle(entry.title))» a la papelera como te pide «\(agent.name)»") + Self.purpose(message)) { return refused }
         guard model.vault?.url == vault.url, model.vault?.isVisibleToAgents(entry.uuid) == true, !model.changingCredentials else { return ["error": "busy"] }
         model.mutate { $0.deleteEntry(entry.uuid) }
         guard model.vault?.isInRecycleBin(entry.uuid) == true else { return ["error": "busy"] }
@@ -531,7 +539,7 @@ final class AgentBridge {
         return reply.merging(["vault": vault.name, "saved": !model.unsavedURLs.contains(vault.url)]) { $1 }
     }
 
-    private func confirmUse(_ agent: Agent, entry: KDBX.Entry, vault: Vault, field: String, title: String, purpose: String) async -> [String: Any]? {
+    private func confirmUse(_ agent: Agent, entry: KDBX.Entry, vault: Vault, field: String, purpose: String) async -> [String: Any]? {
         let id = entry.uuid
         func available() -> Bool {
             Preferences.agentsEnabled && Self.approved[agent.key] != nil &&
@@ -549,6 +557,8 @@ final class AgentBridge {
         guard !confirming.contains(grant) else { return ["error": "pending"] }
         confirming.insert(grant)
         defer { confirming.remove(grant) }
+        var title = Self.promptTitle(entry.title)
+        if field != FieldKey.password { title += " · " + Self.promptTitle(field) }
         // macOS lo muestra como «La app Hush está intentando <esto>»: quien pide es el agente y quien da, Hush.
         let reason = L("darle a «\(agent.name)» tu contraseña de «\(title)» para que la use sin verla") + purpose
         switch await Self.authenticate(reason) {
@@ -587,7 +597,7 @@ final class AgentBridge {
         case let .success(found): target = found
         case let .failure(failure): return ["error": failure.code]
         }
-        if let refused = await confirmUse(agent, entry: entry, vault: vault, field: FieldKey.password, title: entry.title, purpose: purpose) { return refused }
+        if let refused = await confirmUse(agent, entry: entry, vault: vault, field: FieldKey.password, purpose: purpose) { return refused }
         Self.record(agent, title: entry.title, vault: vault.name)
 
         // Mientras esperaba el Touch ID la página pudo cambiar (el paso de la contraseña de Apple): se vuelve a mirar una vez.

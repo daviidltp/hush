@@ -172,7 +172,7 @@ let writeProperties: [String: Any] = [
 let baseTools: [[String: Any]] = [
     [
         "name": "hush_search",
-        "description": "Search the user's Hush password manager. Returns matching entries (title, username, URL, group, custom field names, whether it has 2FA), never passwords. Pass `url` to get the logins for a website, `query` to search by name/username/URL, or nothing to list everything you can access.",
+        "description": "Search the user's Hush password manager. Returns matching entries (title, username, URL, group, custom field names, whether it has 2FA), never passwords. Pass `url` to get the logins for a website, `query` to search by name/username/URL, or neither to list everything you can access.",
         "inputSchema": [
             "type": "object",
             "properties": [
@@ -347,7 +347,7 @@ func callTool(_ name: String, _ arguments: [String: Any]) -> (text: String, isEr
     default: return ("Unknown tool \(name).", true)
     }
     // Si falta (un cliente con la lista de herramientas antigua), Hush avisa de que no ha dicho para qué.
-    if let reason = arguments["reason"] as? String { request["reason"] = String(reason.prefix(1000)) }
+    if let reason = arguments["reason"] as? String { request["reason"] = String(reason.unicodeScalars.prefix(2000)) }
     let reply = ask(request)
     if let error = reply["error"] as? String { return (explain(error), true) }
     let data = (try? JSONSerialization.data(withJSONObject: reply, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data()

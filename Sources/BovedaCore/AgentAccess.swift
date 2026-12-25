@@ -14,15 +14,26 @@ public enum AgentAccess {
         FieldKey.standard.contains(key) || TOTP.fieldKeys.contains(key) || key.hasPrefix("KPEX_PASSKEY_") || key.hasPrefix("Boveda_")
     }
 
-    /// Texto que escribe el agente (el motivo, lo que busca) listo para el aviso de Touch ID. No es de fiar: se deja en
+    /// Texto que escribe el agente (el motivo, lo que busca, un título) listo para el aviso de Touch ID. No es de fiar: se deja en
     /// una línea corta, sin caracteres invisibles ni comillas, para que no pueda hacerse pasar por texto de Hush.
     public static func promptText(_ raw: String?, limit: Int = 160) -> String? {
         var clean = String.UnicodeScalarView()
+        var marks = 2  // Sin letra delante no se admiten acentos sueltos, y nunca más de dos seguidos (taparían el aviso).
         for scalar in (raw ?? "").unicodeScalars.prefix(limit * 20) {
+            // U+2800 es un braille en blanco: no se ve, pero no cuenta como espacio ni como invisible.
+            if scalar.properties.isDefaultIgnorableCodePoint || scalar == "\u{2800}" { continue }
             switch scalar.properties.generalCategory {
-            case .control, .lineSeparator, .paragraphSeparator, .spaceSeparator: clean.append(" ")
+            case .control, .lineSeparator, .paragraphSeparator, .spaceSeparator:
+                clean.append(" ")
+                marks = 2
             case .format, .privateUse, .surrogate, .unassigned: continue
-            default: clean.append(scalar.properties.isQuotationMark ? "'" : scalar)
+            case .nonspacingMark, .spacingMark, .enclosingMark:
+                guard marks < 2 else { continue }
+                clean.append(scalar)
+                marks += 1
+            default:
+                clean.append(scalar.properties.isQuotationMark ? "'" : scalar)
+                marks = 0
             }
         }
         let line = String(clean).split(separator: " ").joined(separator: " ")
