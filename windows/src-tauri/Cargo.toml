@@ -1,6 +1,6 @@
 [package]
 name = "hush-windows"
-version = "0.5.1"
+version = "0.5.2"
 description = "Hush para Windows: gestor de contraseñas sobre archivos KDBX"
 authors = ["David López"]
 license = "MIT"
