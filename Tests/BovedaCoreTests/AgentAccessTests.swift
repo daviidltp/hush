@@ -44,7 +44,10 @@ import Testing
         bank.setHiddenFromAgents(true)
         var card = KDBX.Entry.make(title: "Visa")
         card.setKind(.card)
-        card.set(CardField.number, "4111111111111111")
+        card.set(CardField.number, "4111 1111 1111 1111", protected: true)
+        card.set(CardField.cvv, "987", protected: true)
+        card.set(CardField.pin, "5678", protected: true)
+        card.set(FieldKey.notes, "El PIN es 5678")
         let root = vault.root.uuid
         vault.addEntry(bank, to: root)
         vault.addEntry(card, to: root)
@@ -56,12 +59,15 @@ import Testing
         return (vault, github, bank.uuid, card.uuid, gmail.uuid, personal)
     }
 
-    @Test func privateEntriesGroupsAndCardsAreLeftOut() throws {
-        let v = try vault()
-        #expect(v.vault.agentEntries.map(\.title) == ["GitHub"])
+    @Test func privateEntriesAndGroupsAreLeftOut() throws {
+        var v = try vault()
+        #expect(v.vault.agentEntries.map(\.title) == ["GitHub", "Visa"])
         #expect(v.vault.isVisibleToAgents(v.github))
         #expect(!v.vault.isVisibleToAgents(v.bank))
+        #expect(v.vault.isVisibleToAgents(v.card))
+        v.vault.setHiddenFromAgents(entry: v.card, true)
         #expect(!v.vault.isVisibleToAgents(v.card))
+        #expect(v.vault.agentView.locate(v.card) == nil)
         #expect(!v.vault.isVisibleToAgents(v.gmail))
         #expect(v.vault.isInHiddenGroup(v.gmail))
         #expect(v.vault.agentView.locate(v.gmail) == nil)
@@ -71,7 +77,26 @@ import Testing
         var v = try vault()
         v.vault.setHiddenFromAgents(group: v.personal, false)
         v.vault.setHiddenFromAgents(entry: v.bank, false)
-        #expect(Set(v.vault.agentEntries.map(\.title)) == ["GitHub", "Banco", "Gmail"])
+        #expect(Set(v.vault.agentEntries.map(\.title)) == ["GitHub", "Visa", "Banco", "Gmail"])
+    }
+
+    @Test func cardsOnlyShowBrandAndLastDigits() throws {
+        var v = try vault()
+        v.vault.updateEntry(v.card) { $0.set(FieldKey.title, "Visa 4111-1111 11111111") }
+        // Ni una referencia desde otra entrada visible saca las notas de la tarjeta.
+        let card = try #require(v.vault.locate(v.card)?.entry)
+        v.vault.updateEntry(v.github) { $0.set("Nota", FieldReference.make(field: "N", to: card)) }
+        let view = v.vault.agentView
+        let stub = try #require(view.locate(v.card)?.entry)
+        #expect(stub.history.isEmpty && stub.string(CardField.cvv).isEmpty)
+        for answer in [view.agentSummary(stub), view.agentDetail(stub)] {
+            #expect(Set(answer.keys) == ["id", "title", "type", "brand", "last4"])
+            #expect(answer["title"] as? String == "Visa ••••" && answer["last4"] as? String == "1111" && answer["type"] as? String == "card")
+        }
+        #expect(!"\(view.agentDetail(try #require(view.locate(v.github)?.entry)))".contains("5678"))
+        // Un número a medias no se enseña.
+        v.vault.updateEntry(v.card) { $0.set(CardField.number, "41112") }
+        #expect(AgentAccess.cardSummary(try #require(v.vault.locate(v.card)?.entry)).last4 == nil)
     }
 
     @Test func recycleBinIsLeftOut() throws {

@@ -21,9 +21,11 @@ public enum BrowseFill {
         public let origin: String
         public let user: Bool
         public let password: Bool
+        /// Campos de tarjeta (nombres de `autocomplete`), solo con el script de `CardFill`.
+        public let card: [String]
 
-        public init(path: [Int], url: String, origin: String, user: Bool, password: Bool) {
-            self.path = path; self.url = url; self.origin = origin; self.user = user; self.password = password
+        public init(path: [Int], url: String, origin: String, user: Bool = false, password: Bool = false, card: [String] = []) {
+            self.path = path; self.url = url; self.origin = origin; self.user = user; self.password = password; self.card = card
         }
 
         public var hasLoginField: Bool { user || password }
@@ -70,7 +72,8 @@ public enum BrowseFill {
     public static func frames(in result: [String: Any]) -> [Frame] {
         (result["frames"] as? [[String: Any]] ?? []).compactMap { item in
             guard let path = item["path"] as? [Int], let url = item["url"] as? String, let origin = item["origin"] as? String else { return nil }
-            return Frame(path: path, url: url, origin: origin, user: item["user"] as? Bool ?? false, password: item["password"] as? Bool ?? false)
+            return Frame(path: path, url: url, origin: origin, user: item["user"] as? Bool ?? false, password: item["password"] as? Bool ?? false,
+                         card: item["card"] as? [String] ?? [])
         }
     }
 
@@ -158,28 +161,37 @@ public enum BrowseFill {
     }
     """#
 
-    /// Recorre la página y sus iframes (hasta 3 niveles y 25 marcos). No lleva ningún secreto.
-    public static let probeScript = #"""
-    const inPage = \#(inPage);
-    const frames = [];
-    const queue = [[]];
-    while (queue.length && frames.length < 25) {
-      const path = queue.shift();
-      let scope = page;
-      for (const i of path) scope = scope.frameLocator(`iframe >> nth=${i}`);
-      try {
-        const info = await scope.locator(":root").evaluate(inPage, null, { timeout: 3000 });
-        frames.push({ path, url: info.url, origin: info.origin, user: info.user, password: info.password });
-        if (path.length < 3) {
-          const count = await scope.locator("iframe").count();
-          for (let i = 0; i < Math.min(count, 10); i++) queue.push([...path, i]);
+    /// Mira la página y sus iframes. No lleva ningún secreto.
+    public static let probeScript = walkScript(inPage)
+
+    /// Recorre la página y sus iframes a la vista (hasta 3 niveles y 25 marcos) y describe cada uno con `inPage`.
+    static func walkScript(_ inPage: String) -> String {
+        #"""
+        const inPage = \#(inPage);
+        const frames = [];
+        const queue = [[]];
+        while (queue.length && frames.length < 25) {
+          const path = queue.shift();
+          let scope = page;
+          for (const i of path) scope = scope.frameLocator(`iframe >> nth=${i}`);
+          try {
+            const info = await scope.locator(":root").evaluate(inPage, null, { timeout: 3000 });
+            frames.push({ ...info, path });
+            if (path.length < 3) {
+              // Las pasarelas meten muchos iframes ocultos: esos no se miran.
+              const shown = await scope.locator("iframe").evaluateAll((els) => els.map((el) => {
+                const rect = el.getBoundingClientRect();
+                return rect.width >= 20 && rect.height >= 10;
+              }));
+              shown.slice(0, 40).forEach((ok, i) => { if (ok) queue.push([...path, i]); });
+            }
+          } catch (error) {
+            if (!path.length) throw error;
+          }
         }
-      } catch (error) {
-        if (!path.length) throw error;
-      }
+        return { hush: { frames } };
+        """#
     }
-    return { hush: { frames } };
-    """#
 
     /// Rellena el marco elegido. Comprueba de nuevo, dentro de la página, que la pestaña y el marco siguen en el mismo
     /// origen; si no, devuelve «changed» y Hush vuelve a mirar. Cualquier error se convierte en un código sin mensaje.
