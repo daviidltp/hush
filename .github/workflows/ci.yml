@@ -36,6 +36,10 @@ jobs:
       - name: Swift
         if: steps.already.outputs.tested != 'true'
         run: swift --version
+      # Downloading the packages sometimes fails on a clean machine: retry it, not the tests.
+      - name: Dependencies
+        if: steps.already.outputs.tested != 'true'
+        run: for try in 1 2 3; do swift package resolve && exit 0; sleep 10; done; exit 1
       - name: Tests
         if: steps.already.outputs.tested != 'true'
         # Same build as the translations step below, so the app is compiled once instead of twice.
