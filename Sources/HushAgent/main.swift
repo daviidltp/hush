@@ -169,10 +169,10 @@ let writeProperties: [String: Any] = [
     "attachments": ["type": "array", "items": ["type": "string"], "description": "Paths of files to attach as they are (e.g. AuthKey_ABC123.p8)."],
 ]
 
-let tools: [[String: Any]] = [
+let baseTools: [[String: Any]] = [
     [
         "name": "hush_search",
-        "description": "Search the user's Hush password manager. Returns matching entries (title, username, URL, group, custom field names, whether it has 2FA), never passwords. Pass `url` to get the logins for a website, `query` to search by name/username/URL, or nothing to list everything you can access.",
+        "description": "Search the user's Hush password manager. Returns matching entries (title, username, URL, group, custom field names, whether it has 2FA), never passwords. Pass `url` to get the logins for a website, `query` to search by name/username/URL, or neither to list everything you can access.",
         "inputSchema": [
             "type": "object",
             "properties": [
@@ -253,6 +253,21 @@ let tools: [[String: Any]] = [
     ],
 ]
 
+/// Motivo que Hush enseña en el aviso de Touch ID. Lo llevan todas: cualquiera puede ser la primera y pedir el permiso.
+let reasonProperty: [String: Any] = [
+    "type": "string",
+    "description": "Why you need this, shown to the user in Hush's Touch ID prompt so they can decide. One short, specific sentence (under 160 characters) in the user's language saying what you will do with it, e.g. \"Deploy the shop website to Vercel, as you asked\". Be truthful, and never include secrets.",
+]
+
+let tools: [[String: Any]] = baseTools.map { tool in
+    var tool = tool
+    var schema = tool["inputSchema"] as? [String: Any] ?? [:]
+    schema["properties"] = (schema["properties"] as? [String: Any] ?? [:]).merging(["reason": reasonProperty]) { $1 }
+    schema["required"] = (schema["required"] as? [String] ?? []) + ["reason"]
+    tool["inputSchema"] = schema
+    return tool
+}
+
 /// Explicación para el agente de cada error que puede devolver la app.
 func explain(_ error: String) -> String {
     switch error {
@@ -331,6 +346,8 @@ func callTool(_ name: String, _ arguments: [String: Any]) -> (text: String, isEr
     case "hush_unlock": request = ["type": "unlock"]
     default: return ("Unknown tool \(name).", true)
     }
+    // Si falta (un cliente con la lista de herramientas antigua), Hush avisa de que no ha dicho para qué.
+    if let reason = arguments["reason"] as? String { request["reason"] = String(reason.unicodeScalars.prefix(2000)) }
     let reply = ask(request)
     if let error = reply["error"] as? String { return (explain(error), true) }
     let data = (try? JSONSerialization.data(withJSONObject: reply, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data()
@@ -361,7 +378,7 @@ func handle(_ message: [String: Any]) {
             "protocolVersion": version,
             "capabilities": ["tools": [String: Any]()],
             "serverInfo": ["name": "hush", "version": info],
-            "instructions": "Hush is the user's password manager. Use hush_search to find a login. To log in on a website, open its login page with browse and call hush_fill with the entry id and the browse tab: Hush types the username and password into the page, you never see the password. To use a password or API key anywhere else (terminal, scripts, ssh…), call hush_secret and read the pipe it returns only inside the command that needs it, never printing it. hush_get gives the username, current 2FA code and notes. To create, change or delete entries (logins, API keys, notes, cards, key files like .p8) without seeing secrets, use hush_save, hush_update and hush_delete with file paths; the user confirms each with Touch ID and can always undo. Private entries are never returned.",
+            "instructions": "Hush is the user's password manager. Use hush_search to find a login. To log in on a website, open its login page with browse and call hush_fill with the entry id and the browse tab: Hush types the username and password into the page, you never see the password. To use a password or API key anywhere else (terminal, scripts, ssh…), call hush_secret and read the pipe it returns only inside the command that needs it, never printing it. hush_get gives the username, current 2FA code and notes. To create, change or delete entries (logins, API keys, notes, cards, key files like .p8) without seeing secrets, use hush_save, hush_update and hush_delete with file paths; the user confirms each with Touch ID and can always undo. Always pass `reason`: the user reads it in the Touch ID prompt to decide. Private entries are never returned.",
         ]])
     case "ping":
         send(["jsonrpc": "2.0", "id": id, "result": [String: Any]()])
