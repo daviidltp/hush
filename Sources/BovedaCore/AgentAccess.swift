@@ -13,6 +13,22 @@ public enum AgentAccess {
     public static func isInternalField(_ key: String) -> Bool {
         FieldKey.standard.contains(key) || TOTP.fieldKeys.contains(key) || key.hasPrefix("KPEX_PASSKEY_") || key.hasPrefix("Boveda_")
     }
+
+    /// Texto que escribe el agente (el motivo, lo que busca) listo para el aviso de Touch ID. No es de fiar: se deja en
+    /// una línea corta, sin caracteres invisibles ni comillas, para que no pueda hacerse pasar por texto de Hush.
+    public static func promptText(_ raw: String?, limit: Int = 160) -> String? {
+        var clean = String.UnicodeScalarView()
+        for scalar in (raw ?? "").unicodeScalars.prefix(limit * 20) {
+            switch scalar.properties.generalCategory {
+            case .control, .lineSeparator, .paragraphSeparator, .spaceSeparator: clean.append(" ")
+            case .format, .privateUse, .surrogate, .unassigned: continue
+            default: clean.append(scalar.properties.isQuotationMark ? "'" : scalar)
+            }
+        }
+        let line = String(clean).split(separator: " ").joined(separator: " ")
+        guard !line.isEmpty else { return nil }
+        return line.count > limit ? line.prefix(limit - 1).trimmingCharacters(in: .whitespaces) + "…" : line
+    }
 }
 
 public extension KDBX.Entry {

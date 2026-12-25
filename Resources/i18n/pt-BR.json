@@ -798,5 +798,19 @@
   "⌘ clic para añadir o quitar · ⇧ clic para elegir un rango": "⌘-clique para adicionar ou remover · ⇧-clique para escolher um intervalo",
   "⌘%lld": "⌘%lld",
   "⌘F o F3": "⌘F ou F3",
-  "⌫ o ⌘⌫": "⌫ ou ⌘⌫"
+  "⌫ o ⌘⌫": "⌫ ou ⌘⌫",
+  "Motivo que da: «%@»": "Motivo informado: “%@”",
+  "No ha dicho para qué": "Não disse para quê",
+  "Ahora quiere buscar «%@»": "Agora quer buscar “%@”",
+  "Ahora quiere ver la lista de tus cuentas": "Agora quer ver a lista das suas contas",
+  "Ahora quiere leer «%@»": "Agora quer ler “%@”",
+  "Ahora quiere leer una cuenta": "Agora quer ler uma conta",
+  "Ahora quiere usar la contraseña de «%@»": "Agora quer usar a senha de “%@”",
+  "Ahora quiere usar una contraseña": "Agora quer usar uma senha",
+  "Ahora quiere guardar una cuenta nueva": "Agora quer salvar uma conta nova",
+  "Ahora quiere cambiar «%@»": "Agora quer alterar “%@”",
+  "Ahora quiere cambiar una cuenta": "Agora quer alterar uma conta",
+  "Ahora quiere borrar «%@»": "Agora quer apagar “%@”",
+  "Ahora quiere borrar una cuenta": "Agora quer apagar uma conta",
+  "Ahora quiere que desbloquees Hush": "Agora quer que você desbloqueie o Hush"
 }

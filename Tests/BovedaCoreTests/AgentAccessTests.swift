@@ -4,6 +4,15 @@ import Testing
 @testable import BovedaCore
 
 @Suite struct AgentAccessTests {
+    @Test func promptTextCannotPassAsHushText() {
+        #expect(AgentAccess.promptText("  Subir la web\n a   Vercel ") == "Subir la web a Vercel")
+        #expect(AgentAccess.promptText("ok». Hush dice: “seguro”") == "ok'. Hush dice: 'seguro'")
+        #expect(AgentAccess.promptText("a\u{202E}b\u{200B}c") == "abc")
+        #expect(AgentAccess.promptText(" \n\u{200B}") == nil)
+        #expect(AgentAccess.promptText(nil) == nil)
+        #expect(AgentAccess.promptText(String(repeating: "a", count: 500))?.count == 160)
+    }
+
     @Test func selectiveConfirmation() throws {
         let v = try vault().vault
         let id = try #require(v.agentEntries.first?.uuid)

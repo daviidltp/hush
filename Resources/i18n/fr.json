@@ -798,5 +798,19 @@
   "⌘ clic para añadir o quitar · ⇧ clic para elegir un rango": "⌘-clic pour ajouter ou retirer · ⇧-clic pour choisir une plage",
   "⌘%lld": "⌘%lld",
   "⌘F o F3": "⌘F ou F3",
-  "⌫ o ⌘⌫": "⌫ ou ⌘⌫"
+  "⌫ o ⌘⌫": "⌫ ou ⌘⌫",
+  "Motivo que da: «%@»": "Raison donnée : « %@ »",
+  "No ha dicho para qué": "Aucune raison n’a été donnée",
+  "Ahora quiere buscar «%@»": "Il veut maintenant rechercher « %@ »",
+  "Ahora quiere ver la lista de tus cuentas": "Il veut maintenant voir la liste de vos comptes",
+  "Ahora quiere leer «%@»": "Il veut maintenant lire « %@ »",
+  "Ahora quiere leer una cuenta": "Il veut maintenant lire un compte",
+  "Ahora quiere usar la contraseña de «%@»": "Il veut maintenant utiliser le mot de passe de « %@ »",
+  "Ahora quiere usar una contraseña": "Il veut maintenant utiliser un mot de passe",
+  "Ahora quiere guardar una cuenta nueva": "Il veut maintenant enregistrer un nouveau compte",
+  "Ahora quiere cambiar «%@»": "Il veut maintenant modifier « %@ »",
+  "Ahora quiere cambiar una cuenta": "Il veut maintenant modifier un compte",
+  "Ahora quiere borrar «%@»": "Il veut maintenant supprimer « %@ »",
+  "Ahora quiere borrar una cuenta": "Il veut maintenant supprimer un compte",
+  "Ahora quiere que desbloquees Hush": "Il veut maintenant que vous déverrouilliez Hush"
 }
