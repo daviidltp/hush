@@ -4,6 +4,7 @@
 El español es el idioma de origen: cada texto de la interfaz es su propia clave. Las traducciones viven en
 `Resources/i18n/<idioma>.json` ({"texto en español": "traducción"}), fáciles de editar a mano o en una PR.
 
+    scripts/i18n.py test              # pasa las pruebas con la misma compilación que usa extract, para no compilar dos veces (CI)
     scripts/i18n.py extract           # compila y apunta en .build/i18n/keys.json los textos que usa la app
     scripts/i18n.py check             # dice qué falta por traducir en cada idioma (falla si falta algo)
     scripts/i18n.py audit             # busca textos en español que se hayan quedado sin marcar para traducir
@@ -44,17 +45,22 @@ def save(lang, table):
         f.write("\n")
 
 
-def extract():
-    """El compilador apunta cada texto traducible (Text("…"), L("…"), String(localized:)…) con su formato."""
-    # Compilación aparte: solo se recompila lo que cambia y su .stringsdata se reescribe; el resto sigue valiendo.
+def swift(*command):
+    """Lanza swift en una compilación aparte que apunta los textos: solo se recompila lo que cambia y su .stringsdata se reescribe; el resto sigue valiendo."""
     data, scratch = os.path.join(OUT, "stringsdata"), os.path.join(OUT, "build")
     if not glob.glob(os.path.join(data, "*.stringsdata")):
         subprocess.run(["rm", "-rf", scratch], check=True)
     os.makedirs(data, exist_ok=True)
+    subprocess.run(["swift", *command, "--scratch-path", scratch,
+                    "-Xswiftc", "-emit-localized-strings", "-Xswiftc", "-emit-localized-strings-path", "-Xswiftc", data],
+                   cwd=ROOT, check=True, stdout=None if command[0] == "test" else subprocess.DEVNULL)
+    return data
+
+
+def extract():
+    """El compilador apunta cada texto traducible (Text("…"), L("…"), String(localized:)…) con su formato."""
     for product in ("Boveda", "HushMenu"):
-        subprocess.run(["swift", "build", "--scratch-path", scratch, "--product", product,
-                        "-Xswiftc", "-emit-localized-strings", "-Xswiftc", "-emit-localized-strings-path", "-Xswiftc", data],
-                       cwd=ROOT, check=True, stdout=subprocess.DEVNULL)
+        data = swift("build", "--product", product)
     keys, places = set(), []
     for path in glob.glob(os.path.join(data, "*.stringsdata")):
         with open(path, encoding="utf-8") as f:
@@ -222,6 +228,8 @@ if __name__ == "__main__":
     command = sys.argv[1] if len(sys.argv) > 1 else "check"
     if command == "extract":
         extract()
+    elif command == "test":
+        swift("test")
     elif command == "check":
         sys.exit(0 if check() else 1)
     elif command == "audit":

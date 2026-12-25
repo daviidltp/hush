@@ -37,7 +37,8 @@ jobs:
         run: swift --version
       - name: Tests
         if: steps.already.outputs.tested != 'true'
-        run: swift test
+        # Same build as the translations step below, so the app is compiled once instead of twice.
+        run: python3 scripts/i18n.py test
       - name: Translations
         if: steps.already.outputs.tested != 'true'
         run: |
