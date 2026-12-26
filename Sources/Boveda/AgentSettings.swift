@@ -39,8 +39,16 @@ struct AgentSettings: View {
             .opacity(enabled ? 1 : 0.5)
 
             SettingsSection("Lo privado", footer: "Conviene ocultar el banco, el correo con el que recuperas tus cuentas, tu Apple ID, Hacienda y Seguridad Social, las carteras de criptomonedas y los códigos de recuperación.") {
-                SettingsRow("Ocultar a los agentes", detail: "Haz clic derecho en la entrada o en el grupo y elige «Ocultar a los agentes». Un grupo oculto esconde todo lo que tiene dentro. Las tarjetas y la papelera nunca se dan.") {
+                SettingsRow("Ocultar a los agentes", detail: "Haz clic derecho en la entrada o en el grupo y elige «Ocultar a los agentes». Un grupo oculto esconde todo lo que tiene dentro. La papelera nunca se da.") {
                     Image(systemName: "eye.slash")
+                        .font(.ui(14))
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
+
+            SettingsSection("Tarjetas") {
+                SettingsRow("Rellenar en formularios de pago", detail: "Un agente ve el nombre, la marca y las cuatro últimas cifras, nunca el número, el CVV ni el PIN. Cada vez que quiera usar una, Touch ID te enseña la web y la tarjeta. Hush nunca pulsa «Pagar». Una vez escrita, la web puede leerla, y también un agente que controle ese navegador: aprueba solo compras que hayas pedido.") {
+                    Image(systemName: "creditcard")
                         .font(.ui(14))
                         .foregroundStyle(Theme.textSecondary)
                 }

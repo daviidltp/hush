@@ -48,7 +48,7 @@ private struct EntryDetail: View {
                     Label("Excluida de la auditoría", systemImage: "shield.slash")
                         .font(.ui(12)).foregroundStyle(Theme.textTertiary)
                 }
-                if Preferences.agentsEnabled, entry.kind != .card {
+                if Preferences.agentsEnabled {
                     AgentAccessMenu(entry: entry)
                 }
 
@@ -558,17 +558,19 @@ struct FieldLabel: View {
 }
 
 
+/// Qué pueden hacer los agentes con la entrada. Una tarjeta pide Touch ID siempre, así que solo se puede ocultar.
 private struct AgentAccessMenu: View {
     @Environment(AppModel.self) private var model
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let entry: KDBX.Entry
     private var inherited: Bool { model.vault?.isInHiddenGroup(entry.uuid) == true }
     private var hidden: Bool { inherited || entry.hiddenFromAgents }
-    private var symbol: String { hidden ? "eye.slash" : entry.requiresAgentConfirmation ? "touchid" : "person.badge.key" }
+    private var asks: Bool { entry.kind == .card || entry.requiresAgentConfirmation }
+    private var symbol: String { hidden ? "eye.slash" : asks ? "touchid" : "person.badge.key" }
     private var status: LocalizedStringKey {
         if inherited { return "Grupo privado" }
         if hidden { return "Oculta" }
-        return entry.requiresAgentConfirmation ? "Touch ID siempre" : "Según el agente"
+        return asks ? "Touch ID siempre" : "Según el agente"
     }
 
     var body: some View {
@@ -581,7 +583,7 @@ private struct AgentAccessMenu: View {
                 Text(status).foregroundStyle(Theme.textSecondary)
             } else {
                 Menu {
-                    Button("Según el permiso del agente") { select(false) }
+                    if entry.kind != .card { Button("Según el permiso del agente") { select(false) } }
                     Button("Pedir Touch ID siempre") { select(true) }
                     Divider()
                     Button("Ocultar a los agentes") { if !hidden { model.toggleAgentHiding(entry: entry.uuid) } }

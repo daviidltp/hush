@@ -12,7 +12,9 @@ import Security
 /// - El socket solo lo puede abrir tu usuario (0600) y la app solo acepta al `hush-agent` que va dentro de Hush.
 /// - Cada agente (el programa que arranca `hush-agent`: claude, codex…) se aprueba una vez con Touch ID o la
 ///   contraseña del Mac, viendo qué pide y para qué. Un botón no basta: un agente que maneja apps podría pulsarlo él mismo.
-/// - Nunca da lo privado (entradas o grupos marcados), la papelera ni las tarjetas.
+/// - Nunca da lo privado (entradas o grupos marcados) ni la papelera.
+/// - De una tarjeta solo dice el título, la marca y las cuatro últimas cifras. Se puede rellenar en un formulario de pago
+///   (`cardFill`), con Touch ID en cada uso aunque el agente tenga el uso automático. El PIN no se usa nunca.
 /// - No desbloquea solo ni alarga el bloqueo automático: si Hush se bloquea, los agentes dejan de leer.
 /// - Uso automático solo con permiso explícito por agente. Las entradas marcadas siempre piden confirmación.
 /// - Pueden crear entradas (hush_save, en el grupo «Agentes»), cambiarlas (hush_update) y mandarlas a la papelera
@@ -185,7 +187,7 @@ final class AgentBridge {
 
     private static func record(_ agent: Agent, title: String, vault: String) {
         var items = UserDefaults.standard.array(forKey: logKey) as? [[String: Any]] ?? []
-        items.insert(["date": Date(), "agent": agent.name, "title": title, "vault": vault], at: 0)
+        items.insert(["date": Date(), "agent": agent.name, "title": AgentAccess.safeTitle(title), "vault": vault], at: 0)
         UserDefaults.standard.set(Array(items.prefix(100)), forKey: logKey)
         NotificationCenter.default.post(name: changed, object: nil)
     }
@@ -229,9 +231,10 @@ final class AgentBridge {
             for vault in model.openVaults {
                 let view = vault.agentView
                 for entry in view.agentEntries {
-                    if !page.isEmpty, !BrowserMatch.matches(page: page, entry: entry, resolve: { view.resolve($0) }) { continue }
+                    // Una tarjeta no es de ninguna web: solo sale al buscar por nombre o al listar todo.
+                    if !page.isEmpty, entry.kind == .card || !BrowserMatch.matches(page: page, entry: entry, resolve: { view.resolve($0) }) { continue }
                     var item = view.agentSummary(entry)
-                    let text = [entry.title, item["username"] as? String, item["url"] as? String, item["group"] as? String]
+                    let text = [item["title"] as? String, item["username"] as? String, item["url"] as? String, item["group"] as? String, item["brand"] as? String, item["last4"] as? String]
                         .compactMap { $0 }.joined(separator: " ").lowercased()
                     guard terms.allSatisfy(text.contains) else { continue }
                     if model.openVaults.count > 1 { item["vault"] = vault.name }
@@ -253,6 +256,10 @@ final class AgentBridge {
             guard let text = message["id"] as? String, let id = UUID(uuidString: text) else { return ["error": "not-found"] }
             for vault in model.openVaults where vault.isVisibleToAgents(id) {
                 guard let entry = vault.locate(id)?.entry else { continue }
+                if entry.kind == .card {
+                    guard let tab = message["tab"] as? String, !tab.isEmpty else { return ["error": "card-needs-tab"] }
+                    return await cardFill(entry, in: vault, tab: tab, agent: agent, purpose: purpose)
+                }
                 guard entry.kind == .login else { return ["error": "not-login"] }
                 // Con la pestaña de browse, Hush rellena él mismo, sin extensión. Sin ella, por la extensión de Hush.
                 if let tab = message["tab"] as? String, !tab.isEmpty {
@@ -269,6 +276,7 @@ final class AgentBridge {
             for vault in model.openVaults where vault.isVisibleToAgents(id) {
                 let view = vault.agentView
                 guard let entry = view.locate(id)?.entry else { continue }
+                guard entry.kind != .card else { return ["error": "card-secret"] }
                 let key = requested.lowercased() == "password" ? FieldKey.password : requested
                 guard key == FieldKey.password || !AgentAccess.isInternalField(key),
                       entry.strings.contains(where: { $0.key == key }) else { return ["error": "unknown-field-\(requested)"] }
@@ -303,6 +311,8 @@ final class AgentBridge {
             let query = AgentAccess.promptText(message["query"] as? String, limit: 60) ?? AgentAccess.promptText(message["url"] as? String, limit: 60)
             return query.map { L("Ahora quiere buscar «\($0)»") } ?? L("Ahora quiere ver la lista de tus cuentas")
         case "get": return requestedTitle(message).map { L("Ahora quiere leer «\($0)»") } ?? L("Ahora quiere leer una cuenta")
+        case "fill" where requestedEntry(message)?.kind == .card:
+            return L("Ahora quiere rellenar tu tarjeta «\(requestedTitle(message) ?? "")»")
         case "fill", "secret":
             return requestedTitle(message).map { L("Ahora quiere usar la contraseña de «\($0)»") } ?? L("Ahora quiere usar una contraseña")
         case "save": return L("Ahora quiere guardar una cuenta nueva")
@@ -314,14 +324,17 @@ final class AgentBridge {
     }
 
     private func requestedTitle(_ message: [String: Any]) -> String? {
+        requestedEntry(message).map { Self.promptTitle($0.title) }
+    }
+
+    private func requestedEntry(_ message: [String: Any]) -> KDBX.Entry? {
         guard let id = (message["id"] as? String).flatMap(UUID.init(uuidString:)) else { return nil }
-        let entry = AppModel.shared?.openVaults.first { $0.isVisibleToAgents(id) }?.locate(id)?.entry
-        return entry.map { Self.promptTitle($0.title) }
+        return AppModel.shared?.openVaults.first { $0.isVisibleToAgents(id) }?.locate(id)?.entry
     }
 
     /// Un título o el nombre de un campo en un aviso. También los puede haber escrito un agente (hush_save, hush_update).
     nonisolated private static func promptTitle(_ title: String) -> String {
-        AgentAccess.promptText(title, limit: 60) ?? L("Sin título")
+        AgentAccess.promptText(AgentAccess.safeTitle(title), limit: 60) ?? L("Sin título")
     }
 
     // MARK: Crear, cambiar y borrar
@@ -508,7 +521,11 @@ final class AgentBridge {
         let id = entry.uuid
         let before = model.revision
         model.mutate { vault in
-            vault.updateEntry(id) { changes.apply(to: &$0) }
+            vault.updateEntry(id) {
+                changes.apply(to: &$0)
+                // Una tarjeta de otra app se reconoce por su número: que al quitárselo no pase a dar el CVV como un campo más.
+                if entry.kind == .card { $0.setKind(.card) }
+            }
             for (name, data) in changes.attachments { vault.addAttachment(named: name, data: data, to: id) }
         }
         guard model.revision != before else { return ["error": "busy"] }
@@ -630,6 +647,84 @@ final class AgentBridge {
     }
 
     private struct Failure: Error { let code: String }
+
+    // MARK: Rellenar una tarjeta
+
+    /// forms.js, el de la extensión que va dentro de la app (y de su firma).
+    private static let cardForms: String? = Bundle.main.resourceURL
+        .flatMap { try? String(contentsOf: $0.appending(path: "Extension/chromium/forms.js"), encoding: .utf8) }
+
+    /// `hush_fill` con una tarjeta (ver `CardFill`). Cada llamada pide Touch ID, enseñando la web y la tarjeta, y vale para
+    /// un solo intento en ese sitio. `browse` se busca donde se instala: la ruta que sugiera el agente podría ser un
+    /// programa suyo que se quedara con los datos.
+    private func cardFill(_ entry: KDBX.Entry, in vault: Vault, tab: String, agent: Agent, purpose: String) async -> [String: Any] {
+        guard BrowseFill.isValidTab(tab) else { return ["error": "bad-tab"] }
+        guard let executable = BrowseRunner.locate(nil) else { return ["error": "no-browse"] }
+        guard let forms = Self.cardForms else { return ["error": "fill-failed"] }
+        let values: [String: String]
+        switch CardFill.values(for: entry) {
+        case let .ready(found): values = found
+        case let .refuse(code): return ["error": code]
+        }
+
+        func look() async -> Result<CardFill.Plan, Failure> {
+            guard let output = await BrowseRunner.run(executable, tab: tab, script: CardFill.probeScript(forms: forms)) else { return .failure(Failure(code: "no-browse")) }
+            guard let result = BrowseFill.result(in: output) else { return .failure(Failure(code: "browse-\(BrowseFill.errorLine(in: output))")) }
+            switch CardFill.choose(BrowseFill.frames(in: result)) {
+            case let .fill(plan): return .success(plan)
+            case let .refuse(code): return .failure(Failure(code: code))
+            }
+        }
+
+        let approved: CardFill.Plan
+        switch await look() {
+        case let .success(plan): approved = plan
+        case let .failure(failure): return ["error": failure.code]
+        }
+
+        // Un aviso de tarjeta cada vez, y sin los permisos de los demás usos (10 minutos, uso automático).
+        guard !confirming.contains("card") else { return ["error": "pending"] }
+        confirming.insert("card")
+        defer { confirming.remove("card") }
+        let site = CardFill.displaySite(of: approved.topOrigin), card = CardFill.displayCard(entry)
+        // macOS lo muestra como «La app Hush está intentando <esto>». La web va primero, para que un título largo no la tape.
+        let reason = approved.gateways.isEmpty
+            ? L("rellenar en «\(site)» tu tarjeta «\(card)», que pide «\(agent.name)»")
+            : L("rellenar en «\(site)», con el formulario de pago de «\(approved.gateways.joined(separator: ", "))», tu tarjeta «\(card)», que pide «\(agent.name)»")
+        switch await Self.authenticate(reason + purpose) {
+        case .allowed: break
+        case .denied: return ["error": "card-denied"]
+        case .noAnswer: return ["error": "unanswered"]
+        }
+
+        // Mientras esperaba, la tarjeta se pudo ocultar o cambiar, y la pestaña irse a otra web.
+        func available() -> Bool {
+            guard Preferences.agentsEnabled, Self.approved[agent.key] != nil,
+                  let open = AppModel.shared?.openVaults.first(where: { $0.url == vault.url }), open.isVisibleToAgents(entry.uuid),
+                  let current = open.locate(entry.uuid)?.entry else { return false }
+            return CardFill.values(for: current) == .ready(values)
+        }
+        let plan: CardFill.Plan
+        switch await look() {
+        case let .success(found): plan = found
+        case let .failure(failure): return ["error": failure.code]
+        }
+        guard plan.sameDestination(as: approved) else { return ["error": "card-changed"] }
+        guard available() else { return ["error": "not-found"] }
+        Self.record(agent, title: L("\(entry.title) en \(site)"), vault: vault.name)
+        // La salida de este paso nunca se reenvía: solo se lee qué campos conocidos se han rellenado.
+        guard let output = await BrowseRunner.run(executable, tab: tab, script: CardFill.fillScript(plan, values: values, forms: forms)),
+              let result = BrowseFill.result(in: output) else { return ["error": "card-failed"] }
+        let filled = CardFill.filled(in: result)
+        guard !filled.isEmpty else { return ["error": result["error"] as? String == "changed" ? "card-changed" : "card-failed"] }
+        AppModel.shared?.noteActivity()
+        AppModel.markUsed(entry.uuid, in: vault.url)
+        var reply: [String: Any] = ["filled": filled, "site": site, "next": "Hush does not submit the payment. Do not read the card fields back."]
+        if !["number", "expiry", "cvv"].allSatisfy(filled.contains) {
+            reply["note"] = "Not every card field was filled: either the form does not show it yet or the card lacks it in Hush."
+        }
+        return reply
+    }
 
     // MARK: Secretos de un solo uso
 

@@ -985,14 +985,13 @@ struct EntryMenu: View {
             if entry.customIconUUID != nil { Button("Quitar icono propio") { model.removeIcon(entry.uuid) } }
         }
         Button(entry.excludedFromAudit ? "Incluir en la auditoría" : "Excluir de la auditoría") { model.toggleAuditExclusion(entry.uuid) }
-        if entry.kind != .card {
-            if !entry.hiddenFromAgents && model.vault?.isInHiddenGroup(entry.uuid) == false {
-                Button(entry.requiresAgentConfirmation ? "Usar el permiso del agente" : "Pedir Touch ID en cada uso del agente") {
-                    model.mutate { $0.updateEntry(entry.uuid) { $0.setAgentConfirmation(!entry.requiresAgentConfirmation) } }
-                }
+        // Una tarjeta pide Touch ID siempre: solo se elige si la ven.
+        if entry.kind != .card, !entry.hiddenFromAgents, model.vault?.isInHiddenGroup(entry.uuid) == false {
+            Button(entry.requiresAgentConfirmation ? "Usar el permiso del agente" : "Pedir Touch ID en cada uso del agente") {
+                model.mutate { $0.updateEntry(entry.uuid) { $0.setAgentConfirmation(!entry.requiresAgentConfirmation) } }
             }
-            Button(entry.hiddenFromAgents ? "Dejar que la vean los agentes" : "Ocultar a los agentes") { model.toggleAgentHiding(entry: entry.uuid) }
         }
+        Button(entry.hiddenFromAgents ? "Dejar que la vean los agentes" : "Ocultar a los agentes") { model.toggleAgentHiding(entry: entry.uuid) }
         if let root = model.root {
             Menu("Mover a") {
                 ForEach(root.flattened(excluding: model.vault?.excludedFromBrowsing ?? []), id: \.group.uuid) { item in
