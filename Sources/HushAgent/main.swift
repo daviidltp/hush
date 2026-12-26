@@ -197,7 +197,7 @@ let baseTools: [[String: Any]] = [
             "type": "object",
             "properties": [
                 "id": ["type": "string", "description": "Entry id from hush_search."],
-                "tab": ["type": "string", "description": "The browse tab id where the login page is open (the `tab` that browse returned, e.g. \"1234\" or \"work-mail\")."],
+                "tab": ["type": "string", "description": "The browse tab id where the login or checkout page is open (the `tab` that browse returned, e.g. \"1234\" or \"work-mail\")."],
             ],
             "required": ["id"],
         ],
@@ -291,7 +291,7 @@ func explain(_ error: String) -> String {
     case "card-field-missing": return "That tab lacks a visible card number field. Go to the step of the checkout with the card form (choose \"Card\" if needed), then call hush_fill again."
     case let code where code.hasPrefix("wrong-card-frame-"): return "The card form is in a frame from \(code.dropFirst(17)), which is neither this website nor a payment provider Hush knows, so it did not fill it. The user has to type the card there."
     case "no-browser": return "No browser with the Hush extension is connected. If you opened the login page with browse, call hush_fill again with its `tab`."
-    case "no-browse": return "Hush could not find or run the browse command (looked in your PATH and ~/.local/bin). Install browse, or call hush_fill without `tab` in a browser that has the Hush extension."
+    case "no-browse": return "Hush could not find or run the browse command. Install browse in its usual place (~/.local/bin). For a login, you can also call hush_fill without `tab` in a browser that has the Hush extension."
     case "bad-tab": return "Invalid `tab`: pass the tab id that browse returned, e.g. 1234 or work-mail."
     case let code where code.hasPrefix("browse-"): return "browse could not use that tab: \(code.dropFirst(7)) Nothing was filled."
     case let code where code.hasPrefix("wrong-site-"): return "The tab is on \(code.dropFirst(11)), which is not a website saved in this entry, so Hush did not fill anything. Open the right login page in that tab or pick the right entry with hush_search."

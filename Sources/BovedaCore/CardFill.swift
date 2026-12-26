@@ -39,16 +39,24 @@ public enum CardFill {
         public let frame: BrowseFill.Frame
         /// Campos que se rellenan en ese marco, con los nombres de `autocomplete`.
         public let fields: [String]
+        /// Orígenes de los marcos que lo contienen, del más cercano a la pestaña.
+        let ancestors: [String]
     }
 
     public struct Plan: Equatable, Sendable {
         public let targets: [Target]
         public let topOrigin: String
-        /// Dominios de la pasarela cuando el formulario no es de la propia web (para el aviso).
+        /// Dominios de la pasarela, para el aviso. Vacío si el número o el CVV se escriben en la propia web.
         public let gateways: [String]
 
-        /// Si es el mismo sitio que se aprobó con Touch ID.
-        public func sameDestination(as other: Plan) -> Bool { topOrigin == other.topOrigin && gateways == other.gateways }
+        /// Si es el mismo sitio que se aprobó con Touch ID: la misma pestaña, y el número y el CVV a los mismos orígenes.
+        public func sameDestination(as other: Plan) -> Bool { topOrigin == other.topOrigin && secretOrigins == other.secretOrigins }
+
+        var secretOrigins: [String: String] {
+            var origins: [String: String] = [:]
+            for target in targets { for field in target.fields where ["cc-number", "cc-csc"].contains(field) { origins[field] = target.frame.origin } }
+            return origins
+        }
     }
 
     public enum Choice: Equatable, Sendable {
@@ -60,14 +68,19 @@ public enum CardFill {
         paymentHosts.contains { host == $0 || host.hasSuffix("." + $0) }
     }
 
+    /// Host de un origen https. Una página local o un marco aislado tienen de origen «null», que no es una web.
+    private static func secureHost(_ origin: String) -> String? {
+        origin.lowercased().hasPrefix("https://") ? BrowserMatch.address(of: origin)?.host : nil
+    }
+
     /// Elige los marcos: el del número y, si le faltan datos (cada campo en su iframe), los demás que los pidan.
     public static func choose(_ frames: [BrowseFill.Frame]) -> Choice {
         guard let top = frames.first(where: { $0.path.isEmpty }) else { return .refuse("no-page") }
-        guard let page = BrowserMatch.address(of: top.origin), page.scheme == "https" else { return .refuse("insecure-page") }
-        let site = BrowserMatch.site(of: page.host)
+        guard let page = secureHost(top.origin) else { return .refuse("insecure-page") }
+        let site = BrowserMatch.site(of: page)
         func allowed(_ url: String) -> Bool {
-            guard let address = BrowserMatch.address(of: url), address.scheme == "https" else { return false }
-            return isPaymentHost(address.host) || BrowserMatch.site(of: address.host) == site
+            guard let host = secureHost(url) else { return false }
+            return isPaymentHost(host) || BrowserMatch.site(of: host) == site
         }
         /// El marco y todos los que lo contienen.
         func trusted(_ frame: BrowseFill.Frame) -> Bool {
@@ -82,13 +95,24 @@ public enum CardFill {
         var covered: Set<String> = []
         var targets: [Target] = []
         for frame in [main] + ordered.filter({ $0 != main }) {
-            let fields = frame.card.filter { groups[$0].map { !covered.contains($0) } ?? false }
+            let fields = frame.card.filter { groups[$0] != nil && covered.isDisjoint(with: parts($0)) }
             guard !fields.isEmpty else { continue }
-            covered.formUnion(fields.compactMap { groups[$0] })
-            targets.append(Target(frame: frame, fields: fields))
+            covered.formUnion(fields.flatMap(parts))
+            let ancestors = frame.path.indices.reversed().compactMap { end in frames.first { $0.path == Array(frame.path[..<end]) }?.origin }
+            targets.append(Target(frame: frame, fields: fields, ancestors: ancestors))
         }
-        let hosts = targets.compactMap { BrowserMatch.address(of: $0.frame.origin)?.host }.map(BrowserMatch.site(of:))
-        return .fill(Plan(targets: targets, topOrigin: top.origin, gateways: Set(hosts).subtracting([site]).sorted()))
+        let plan = Plan(targets: targets, topOrigin: top.origin, gateways: [])
+        let sites = Set(plan.secretOrigins.values.compactMap(secureHost).map(BrowserMatch.site(of:)))
+        return .fill(Plan(targets: targets, topOrigin: top.origin, gateways: sites.contains(site) ? [] : sites.sorted()))
+    }
+
+    /// Lo que cubre un campo: «MM/AA» cubre mes y año, que también pueden ir cada uno en su iframe (Braintree). Igual el nombre.
+    private static func parts(_ field: String) -> [String] {
+        switch field {
+        case "cc-exp": ["cc-exp-month", "cc-exp-year"]
+        case "cc-name": ["cc-given-name", "cc-family-name"]
+        default: [field]
+        }
     }
 
     /// Dato que pide cada campo: mes, año y «MM/AA» son la caducidad.
@@ -136,7 +160,7 @@ public enum CardFill {
     // MARK: Scripts
 
     /// Función que corre dentro de cada marco. Sin `arg` dice qué campos de tarjeta tiene; con `arg` los rellena, si el
-    /// marco sigue en `arg.origin`. `forms` es el forms.js de la extensión, que reconoce los campos.
+    /// marco sigue en `arg.origin` y dentro de los mismos marcos. `forms` es el forms.js de la extensión, que reconoce los campos.
     /// El número y el CVV quedan tapados con puntos, para que no salgan en una captura de pantalla del agente.
     static func inPage(_ forms: String) -> String {
         #"""
@@ -191,7 +215,7 @@ public enum CardFill {
           }).filter((items) => items.length);
           const items = found.find((list) => list.some((item) => item.field === "cc-number")) || found[0] || [];
           if (!arg) return { url: location.href, origin: location.origin, card: [...new Set(items.map((item) => item.field))] };
-          if (location.origin !== arg.origin) return { error: "changed" };
+          if (location.origin !== arg.origin || Array.from(location.ancestorOrigins).join() !== arg.ancestors.join()) return { error: "changed" };
           const filled = [];
           for (const { el, field } of items) {
             if (!arg.fields.includes(field) || !el.isConnected) continue;
@@ -218,7 +242,7 @@ public enum CardFill {
     /// Rellena los marcos elegidos, cada uno con lo suyo. Si uno ha cambiado, para ahí.
     public static func fillScript(_ plan: Plan, values: [String: String], forms: String) -> String {
         let targets: [[String: Any]] = plan.targets.map {
-            ["path": $0.frame.path, "origin": $0.frame.origin, "fields": $0.fields, "values": needed($0.fields, from: values)]
+            ["path": $0.frame.path, "origin": $0.frame.origin, "ancestors": $0.ancestors, "fields": $0.fields, "values": needed($0.fields, from: values)]
         }
         let json = (try? JSONSerialization.data(withJSONObject: ["top": plan.topOrigin, "targets": targets], options: [.sortedKeys]))
             .map { String(decoding: $0, as: UTF8.self) } ?? "null"
@@ -232,7 +256,7 @@ public enum CardFill {
             if (top !== arg.top) return { hush: { filled, error: "changed" } };
             let scope = page;
             for (const i of target.path) scope = scope.frameLocator(`iframe >> nth=${i}`);
-            const result = await scope.locator(":root").evaluate(inPage, { origin: target.origin, fields: target.fields, values: target.values }, { timeout: 5000 });
+            const result = await scope.locator(":root").evaluate(inPage, { origin: target.origin, ancestors: target.ancestors, fields: target.fields, values: target.values }, { timeout: 5000 });
             if (result && Array.isArray(result.filled)) filled.push(...result.filled.filter((field) => target.fields.includes(field)));
             else return { hush: { filled, error: "changed" } };
           } catch (error) {

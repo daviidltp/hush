@@ -47,9 +47,27 @@ import Testing
         #expect(try plan([frame([], shop), frame([0], "https://iframe.tienda.com", all)]).gateways.isEmpty)
     }
 
+    /// Mes y año en iframes distintos (Braintree): se rellenan los dos.
+    @Test func splitExpiryFillsBothParts() throws {
+        let gateway = "https://assets.braintreegateway.com"
+        let split = try plan([frame([], shop), frame([0], gateway, ["cc-number"]), frame([1], gateway, ["cc-exp-month"]), frame([2], gateway, ["cc-exp-year"])])
+        #expect(split.targets.map(\.fields) == [["cc-number"], ["cc-exp-month"], ["cc-exp-year"]])
+    }
+
+    /// Tras aprobar «con el formulario de Stripe», el número no puede acabar en la propia web.
+    @Test func approvalCoversWhereTheNumberGoes() throws {
+        let stripe = "https://js.stripe.com"
+        let approved = try plan([frame([], shop, ["cc-name"]), frame([0], stripe, ["cc-number", "cc-csc"]), frame([1], stripe, ["cc-exp"])])
+        let swapped = try plan([frame([], shop, ["cc-name", "cc-number", "cc-csc"]), frame([1], stripe, ["cc-exp"])])
+        #expect(approved.gateways == ["stripe.com"] && swapped.gateways.isEmpty)
+        #expect(approved.sameDestination(as: approved) && !swapped.sameDestination(as: approved))
+    }
+
     @Test func refusesOtherFramesAndPlainHTTP() {
         let all = ["cc-number", "cc-exp", "cc-csc"], stripe = "https://js.stripe.com", evil = "https://evil.net"
         #expect(CardFill.choose([frame([], "http://tienda.com", all)]) == .refuse("insecure-page"))
+        // Una página local o un marco aislado: su origen es «null».
+        #expect(CardFill.choose([frame([], "null", all)]) == .refuse("insecure-page"))
         #expect(CardFill.choose([frame([], shop), frame([0], evil, all)]) == .refuse("wrong-card-frame-evil.net"))
         #expect(CardFill.choose([frame([], shop), frame([0], "http://js.stripe.com", all)]) == .refuse("wrong-card-frame-js.stripe.com"))
         #expect(CardFill.choose([frame([], shop), frame([0], "https://js.stripe.com.evil.net", all)]) == .refuse("wrong-card-frame-js.stripe.com.evil.net"))
