@@ -240,24 +240,27 @@
     setTimeout(announce, 2500);
   }
 
-  function setValue(el, value) {
+  function setValue(el, value, deadline) {
     if (!el || value == null) return;
     el.focus({ preventScroll: true });
+    // focus() puede ejecutar código síncrono de la web y retrasar la escritura.
+    if (deadline !== undefined && Date.now() >= deadline) return false;
     const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value);
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
   }
 
-  function fill(field, user, password) {
+  function fill(field, user, password, filled = [], deadline) {
     field = field?.isConnected ? field : firstLoginField();
     if (!field) return false;
     const { user: userField, password: passwordField } = pair(field);
-    const filledUser = !!(userField && user);
-    const filledPassword = !!(passwordField && password);
-    if (filledUser) setValue(userField, user);
-    if (filledPassword) setValue(passwordField, password);
+    const filledUser = !!(userField && user && setValue(userField, user, deadline));
+    const filledPassword = !!(passwordField && password && setValue(passwordField, password, deadline));
     (passwordField || userField)?.focus({ preventScroll: true });
+    if (filledUser) filled.push("username");
+    if (filledPassword) filled.push("password");
     return filledUser || filledPassword;
   }
 
@@ -870,6 +873,9 @@
   window.addEventListener("scroll", reposition, true);
   window.addEventListener("resize", reposition);
 
+  // Identificador efímero del documento, solo en el mundo aislado de la extensión.
+  const agentDocument = Array.from(crypto.getRandomValues(new Uint32Array(4))).join("-");
+
   // Relleno pedido desde la ventanita o con ⇧⌘L.
   api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     // La tarjeta elegida en otro marco de esta pestaña (la página o el marco de la pasarela de pago).
@@ -879,9 +885,26 @@
       fillForm(active && formInfo(active)?.kind === "card" ? active : null, "card", message.values || {}, true);
       return;
     }
-    // ¿Hay un campo de inicio de sesión a la vista en este marco? (hush_fill busca el marco del formulario).
-    if (message?.type === "hush-probe") {
-      sendResponse({ field: !!firstLoginField() });
+    if (message?.type === "hush-agent-probe") {
+      if (inFrame && (innerWidth < 20 || innerHeight < 10)) return;
+      const field = firstLoginField();
+      sendResponse({ document: agentDocument, origin: self.origin, user: !!field && !isPassword(field), password: isPassword(field) });
+      return;
+    }
+    if (message?.type === "hush-agent-write") {
+      if (message.document !== agentDocument || message.origin !== self.origin) return;
+      if (siteOff) {
+        sendResponse({ error: "site-disabled" });
+        return;
+      }
+      const field = firstLoginField();
+      if (!Number.isFinite(message.deadline) || Date.now() >= message.deadline) {
+        sendResponse({ error: "timeout" });
+        return;
+      }
+      const filled = [];
+      fill(field, message.user, message.password, filled, message.deadline);
+      sendResponse(!filled.length && Date.now() >= message.deadline ? { error: "timeout" } : { filled });
       return;
     }
     if (message?.type !== "hush-fill") return;
