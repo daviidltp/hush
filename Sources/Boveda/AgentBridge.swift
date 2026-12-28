@@ -264,7 +264,7 @@ final class AgentBridge {
                 if message["type"] as? String == "prepare-fill" {
                     let token = BrowserBridge.shared.agentTabs.reserve(agent: agent.key, vault: vault.url, entry: id)
                     return ["filled": false, "tab": "hush:\(token)", "open": "about:blank#hush-\(token)",
-                            "next": "Open the returned URL in a NEW regular background tab with the Hush extension (no isolatedContext). Navigate that same tab to the login form. Within 5 minutes call hush_fill with the same id and the returned hush: tab, not a browser page number."]
+                            "next": "Open the returned URL in a NEW regular background tab with the Hush extension (omit isolatedContext). Navigate that same tab to the login form. Within 5 minutes call hush_fill with the same id and the returned hush: tab, not a browser page number."]
                 }
                 guard let tab = message["tab"] as? String, !tab.isEmpty else { return ["error": "bad-tab"] }
                 if tab.hasPrefix("hush:") {
@@ -598,13 +598,13 @@ final class AgentBridge {
         func destination(minimumRemaining: Duration = .zero) -> AgentTabs.Destination? {
             bridge.agentTabs.destination(for: tab, agent: agent.key, vault: vault.url, entry: entry.uuid, minimumRemaining: minimumRemaining)
         }
-        guard let target = destination() else { return ["error": "no-target"] }
+        guard let target = destination() else { return ["error": "tab-unavailable"] }
         guard confirming.insert(tab).inserted else { return ["error": "pending"] }
         defer { confirming.remove(tab) }
 
         let probe = await bridge.request(["push": "agent-probe"], at: target)
         guard let frames = probe["frames"] as? [[String: Any]] else {
-            if let error = probe["error"] as? String, ["timeout", "no-target"].contains(error) { return ["error": error] }
+            if let error = probe["error"] as? String, ["timeout", "tab-unavailable"].contains(error) { return ["error": error] }
             return ["error": "no-page"]
         }
         // El permiso y los sitios permitidos pueden cambiar durante la espera.
@@ -623,11 +623,11 @@ final class AgentBridge {
         let initial = vault.agentView
         let plan = choose(in: initial, login: entry)
         if case let .refuse(code) = plan { return ["error": code] }
-        guard destination(minimumRemaining: .seconds(15)) == target else { return ["error": "no-target"] }
+        guard destination(minimumRemaining: .seconds(15)) == target else { return ["error": "tab-unavailable"] }
         if let refused = await confirmUse(agent, entry: entry, vault: vault, field: FieldKey.password, purpose: purpose) { return refused }
         guard destination(minimumRemaining: .seconds(15)) == target,
               let open = AppModel.shared?.openVaults.first(where: { $0.url == vault.url }),
-              open.isVisibleToAgents(entry.uuid) else { return ["error": "no-target"] }
+              open.isVisibleToAgents(entry.uuid) else { return ["error": "tab-unavailable"] }
         let view = open.agentView
         guard let login = view.locate(entry.uuid)?.entry, login.kind == .login,
               view.resolve(login.userName) == initial.resolve(entry.userName),
@@ -638,7 +638,7 @@ final class AgentBridge {
         let deadline = Date().addingTimeInterval(10).timeIntervalSince1970 * 1000
         let result = await bridge.request(["push": "agent-write", "deadline": deadline, "top": top.target, "frame": frame.target,
                                            "user": view.resolve(login.userName), "password": view.resolve(login.string(FieldKey.password))], at: target)
-        if let error = result["error"] as? String, ["changed", "timeout", "no-target", "site-disabled"].contains(error) { return ["error": error] }
+        if let error = result["error"] as? String, ["changed", "timeout", "tab-unavailable", "site-disabled"].contains(error) { return ["error": error] }
         guard let names = result["filled"] as? [String] else { return ["error": "fill-failed"] }
         let filled = ["username", "password"].filter { names.contains($0) }
         guard !filled.isEmpty else { return ["error": "no-field"] }

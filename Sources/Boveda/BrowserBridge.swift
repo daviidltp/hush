@@ -405,7 +405,7 @@ final class BrowserBridge {
     /// reenviar la petición tras una desconexión: los números de pestaña se reutilizan.
     func request(_ payload: [String: Any], at destination: AgentTabs.Destination) async -> [String: Any] {
         guard Self.paired[destination.client] != nil, let browser = BridgeConnection.find(destination.connection)
-        else { return ["error": "no-target"] }
+        else { return ["error": "tab-unavailable"] }
         let request = UUID().uuidString
         return await withCheckedContinuation { continuation in
             requests[request] = PendingRequest(destination: destination, continuation: continuation)
