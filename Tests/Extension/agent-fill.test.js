@@ -1,113 +1,144 @@
-// Relleno pedido por un agente (hush_fill) en Extension/src/background.js: node --test Tests/Extension
+// Protocolo entre la extensión y la app. Sin navegador personal ni base de datos.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
-
 const source = fs.readFileSync(path.join(__dirname, "../../Extension/src/background.js"), "utf8");
+const token = "11111111-2222-4333-8444-555555555555";
+const marker = "about:blank#hush-" + token;
 
-/// Carga background.js con un navegador falso: una pestaña con sus marcos y una app Hush que solo da la
-/// contraseña si la dirección pedida es de `site`.
-function browser({ tab, frames, site }) {
-  const sent = [];
-  const asked = [];
-  let results = null;
-  const done = new Promise((resolve) => (results = resolve));
+function browser(now = () => Date.now()) {
+  const events = [], messages = [], writes = [], visited = [];
+  const top = { frameId: 0, document: "main", origin: "https://example.test" };
+  const frame = { frameId: 7, document: "form", origin: "https://login.example.test", password: true };
+  const frames = [top, frame];
+  let resolve;
   const port = {
     onMessage: { addListener: (fn) => (port.receive = fn) },
-    onDisconnect: { addListener: () => {} },
-    postMessage(message) {
-      if (message.type === "agent-fill-result") return results(message.result);
-      if (message.type !== "fill") return;
-      asked.push(message.url);
-      const ok = new URL(message.url).hostname.endsWith(site);
-      setTimeout(() => port.receive(ok ? { id: message.id, user: "yo@example.com", password: "secreta" } : { id: message.id, error: "wrong-site" }));
+    onDisconnect: { addListener() {} },
+    postMessage(m) {
+      messages.push(m);
+      if (m.type === "agent-reply") resolve(m);
+      queueMicrotask(() => port.receive({ id: m.id, ok: true }));
     },
   };
   const chrome = {
-    runtime: { id: "hush", connectNative: () => port, onMessage: { addListener: () => {} }, getURL: (p) => `chrome-extension://hush/${p}` },
-    alarms: { create() {}, onAlarm: { addListener() {} } },
-    storage: { local: { get: async () => ({ client: "abc" }), set: async () => {}, remove: async () => {} } },
+    runtime: { id: "hush", connectNative: () => port, onMessage: { addListener() {} } },
+    storage: { local: { get: async () => ({ client: "synthetic" }), remove: async () => {} } },
     commands: { onCommand: { addListener() {} } },
     tabs: {
-      query: async () => [tab],
-      get: async () => tab,
-      onUpdated: { addListener() {} },
-      onRemoved: { addListener() {} },
-      async sendMessage(_tabId, message, { frameId }) {
-        const frame = frames.find((f) => f.frameId === frameId);
-        if (message.type === "hush-probe") return { field: frame.field };
-        sent.push({ frameId, ...message });
-        return { filled: frame.field && message.origin === new URL(frame.url).origin };
+      onUpdated: { addListener(fn) { events.push(fn); } }, onRemoved: { addListener() {} },
+      query() { visited.push("all"); throw Error("must not enumerate tabs"); },
+      async sendMessage(tabId, m, target) {
+        visited.push(tabId);
+        const f = frames.find(f => f.frameId === target.frameId && f.document === target.documentId);
+        if (!f) throw Error("document gone");
+        if (m.type === "hush-agent-probe") return f;
+        writes.push({ tabId, target, type: m.type, document: m.document });
+        return { filled: ["password"], extra: "never return this" };
       },
     },
     scripting: {
-      executeScript: async () => frames.map((f) => ({ frameId: f.frameId, result: f.url })),
-      getRegisteredContentScripts: async () => [], registerContentScripts: async () => {}, unregisterContentScripts: async () => {},
+      executeScript: async ({ target }) => {
+        visited.push(target.tabId);
+        return frames.map(f => ({ frameId: f.frameId, documentId: f.document, result: f.origin }));
+      },
+      getRegisteredContentScripts: async () => [], unregisterContentScripts: async () => {},
     },
   };
-  const context = { chrome, URL, setTimeout, clearTimeout, crypto, console, fetch: async () => ({}) };
-  context.globalThis = context;
-  vm.runInNewContext(source.replace("__HOST__", "test"), context);
-  // Hush pide el relleno por la conexión con la app, como en el navegador.
-  context.connect();
-  port.receive({ push: "agent-fill", request: "r1", uuid: "u1", vault: "/v.kdbx" });
-  return { done, sent, asked };
+  vm.runInNewContext(source + "\nconnect()", { chrome, URL, crypto, Date: { now }, setTimeout: () => {}, clearTimeout });
+  const update = (url, incognito) => events.forEach(fn => fn(42, { url }, { incognito }));
+  const request = (push, data = {}) => new Promise(done => {
+    resolve = done;
+    port.receive({ push, request: "r", tabId: 42, deadline: now() + 10000, ...data });
+  });
+  return { update, request, messages, writes, frames, visited, port };
 }
 
-const appStoreConnect = { id: 1, url: "https://appstoreconnect.apple.com/login", active: true };
-
-test("rellena el formulario de un iframe de la web de la cuenta (App Store Connect)", async () => {
-  const { done, sent, asked } = browser({
-    tab: appStoreConnect,
-    site: "idmsa.apple.com",
-    frames: [
-      { frameId: 0, url: appStoreConnect.url, field: false },
-      { frameId: 7, url: "https://idmsa.apple.com/appleauth/auth/signin?widgetKey=x", field: true },
-    ],
-  });
-  const result = await done;
-  assert.equal(result.ok, true);
-  assert.deepEqual(asked, ["https://idmsa.apple.com/appleauth/auth/signin?widgetKey=x"]);
-  assert.equal(sent.length, 1);
-  assert.equal(sent[0].frameId, 7);
-  assert.equal(sent[0].origin, "https://idmsa.apple.com");
+test("solo una marca exacta en una pestaña normal registra el destino", async () => {
+  const b = browser();
+  b.update(marker, true);
+  b.update(marker, undefined);
+  b.update("https://example.test/#hush-" + token, false);
+  b.update(marker + "x", false);
+  b.update(marker, false);
+  await new Promise(setImmediate);
+  const binds = b.messages.filter(m => m.type === "agent-bind");
+  assert.deepEqual(binds.map(m => [m.token, m.tabId]), [[token, 42]]);
+  b.port.receive({ push: "agent-fill", request: "old" });
+  await new Promise(setImmediate);
+  assert.deepEqual(b.visited, []);
 });
 
-test("un iframe de otra web con formulario no recibe la contraseña", async () => {
-  const { done, sent } = browser({
-    tab: { id: 2, url: "https://example.com/", active: true },
-    site: "idmsa.apple.com",
-    frames: [
-      { frameId: 0, url: "https://example.com/", field: false },
-      { frameId: 3, url: "https://evil.example.net/login", field: true },
-    ],
-  });
-  const result = await done;
-  assert.equal(result.ok, undefined);
-  assert.equal(result.error, "no-page");
-  assert.deepEqual(sent, []);
+test("solo se escribe en el documento elegido de la pestaña reservada", async () => {
+  const b = browser();
+  const { frames: [top, frame] } = await b.request("agent-probe");
+  assert.equal(b.writes.length, 0);
+  const result = await b.request("agent-write", { top, frame, password: "fixture" });
+  assert.deepEqual(JSON.parse(JSON.stringify(b.writes)), [
+    { tabId: 42, target: { frameId: 7, documentId: "form" }, type: "hush-agent-write", document: "form" },
+  ]);
+  assert(b.visited.every(id => id === 42));
+  assert.deepEqual(Object.keys(result).sort(), ["client", "filled", "id", "request", "type"]);
+  assert.deepEqual(result.filled, ["password"]);
 });
 
-test("la página principal sigue teniendo prioridad", async () => {
-  const { done, sent } = browser({
-    tab: { id: 3, url: "https://github.com/login", active: true },
-    site: "github.com",
-    frames: [
-      { frameId: 0, url: "https://github.com/login", field: true },
-      { frameId: 4, url: "https://github.com/embed", field: true },
-    ],
+for (const index of [0, 1]) {
+  test("rechaza un cambio de documento aunque el origen siga igual, marco " + index, async () => {
+    const b = browser();
+    const { frames: [top, frame] } = await b.request("agent-probe");
+    b.frames[index].document = "reloaded";
+    const result = await b.request("agent-write", { top, frame, password: "fixture" });
+    assert.equal(result.filled, undefined);
+    assert.deepEqual(b.writes, []);
   });
-  assert.equal((await done).ok, true);
-  assert.deepEqual(sent.map((m) => m.frameId), [0]);
+}
+
+test("la escritura que se reanuda después del plazo no llega al formulario", async () => {
+  let clock = 0;
+  const b = browser(() => clock);
+  const { frames: [top, frame] } = await b.request("agent-probe");
+  const pending = b.request("agent-write", { top, frame, password: "fixture" });
+  clock += 16000;
+  assert.equal((await pending).error, "timeout");
+  assert.deepEqual(b.writes, []);
 });
 
-test("en la web de la cuenta sin formulario a la vista, avisa de que falta el campo", async () => {
-  const { done } = browser({
-    tab: { id: 4, url: "https://github.com/", active: true },
-    site: "github.com",
-    frames: [{ frameId: 0, url: "https://github.com/", field: false }],
+test("el formulario rechaza un mensaje vencido incluso si el fondo ya lo envió", () => {
+  let receive, writes = 0, clock = 0, focusDelay = 0;
+  const window = { addEventListener() {}, origin: "https://example.test" };
+  window.top = window;
+  class Input {
+    type = "password";
+    isConnected = true;
+    getRootNode() { return document; }
+    getBoundingClientRect() { return { width: 120, height: 24 }; }
+    set value(_) { writes++; }
+    dispatchEvent() {}
+    focus() { clock += focusDelay; }
+  }
+  const input = new Input();
+  const document = { addEventListener() {}, querySelectorAll: () => [input] };
+  const runtime = { onMessage: { addListener(fn) { receive = fn; } }, sendMessage: async () => ({}) };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, "../../Extension/src/content.js"), "utf8"), {
+    window, self: window, document, chrome: { runtime }, crypto, Date: { now: () => clock },
+    HTMLInputElement: Input, HTMLTextAreaElement: class {}, Event, getComputedStyle: () => ({}),
   });
-  assert.equal((await done).error, "no-field");
+  const send = (message) => {
+    let reply;
+    receive(message, {}, value => { reply = value; });
+    return reply;
+  };
+  const { origin, document: id } = send({ type: "hush-agent-probe" });
+  const message = { type: "hush-agent-write", origin, document: id, password: "fixture", deadline: 10000 };
+  clock = 10000;
+  assert.equal(send(message).error, "timeout");
+  assert.equal(writes, 0);
+  focusDelay = 10000;
+  assert.equal(send({ ...message, deadline: 20000 }).error, "timeout");
+  assert.equal(writes, 0);
+  focusDelay = 0;
+  assert.equal(send({ ...message, deadline: clock + 10000 }).filled[0], "password");
+  assert.equal(writes, 1);
 });

@@ -214,7 +214,7 @@ final class BrowserBridge {
 
     // MARK: Peticiones
 
-    func handle(_ message: [String: Any], browser: String) async -> [String: Any] {
+    func handle(_ message: [String: Any], browser: String, connection: UUID) async -> [String: Any] {
         guard let type = message["type"] as? String, let client = message["client"] as? String, client.count >= 16 else {
             return ["error": "bad-request"]
         }
@@ -228,8 +228,17 @@ final class BrowserBridge {
             return ["ok": true]
         }
         if type == "status" { return ["locked": model.openVaults.isEmpty] }
-        if type == "agent-fill-result" {
-            agentFillResult(message)
+        if type == "agent-bind" {
+            guard let token = message["token"] as? String, let tab = message["tabId"] as? Int,
+                  agentTabs.bind(token, to: .init(connection: connection, client: client, tabID: tab))
+            else { return ["error": "bad-tab"] }
+            return ["ok": true]
+        }
+        if type == "agent-reply" {
+            guard let request = message["request"] as? String, let pending = requests[request],
+                  pending.destination.connection == connection, pending.destination.client == client
+            else { return ["error": "bad-request"] }
+            requests.removeValue(forKey: request)?.continuation.resume(returning: message)
             return ["ok": true]
         }
         // Guardar lo que escribes en una web: funciona también con Hush bloqueada (lo dice la respuesta).
@@ -384,55 +393,32 @@ final class BrowserBridge {
 
     // MARK: Relleno pedido por un agente
 
-    private struct PendingFill {
-        let continuation: CheckedContinuation<[String: Any], Never>
-        var remaining: Int
-        var error: [String: Any]
-        var answered = false
-    }
-    private var agentFills: [String: PendingFill] = [:]
+    var agentTabs = AgentTabs()
 
-    /// Pide a los navegadores conectados que rellenen esta cuenta en una pestaña abierta de su web.
-    /// La contraseña no sale de aquí hacia el agente: la extensión la pide con el «fill» de siempre (que comprueba la web)
-    /// y solo contesta si ha rellenado.
-    func agentFill(_ entry: KDBX.Entry, in vault: Vault) async -> [String: Any] {
-        let browsers = BridgeConnection.paired()
-        guard !browsers.isEmpty else { return ["error": "no-browser"] }
+    private struct PendingRequest {
+        let destination: AgentTabs.Destination
+        let continuation: CheckedContinuation<[String: Any], Never>
+    }
+    private var requests: [String: PendingRequest] = [:]
+
+    /// Una sola conexión, incluso si hay dos perfiles del mismo navegador. Nunca
+    /// reenviar la petición tras una desconexión: los números de pestaña se reutilizan.
+    func request(_ payload: [String: Any], at destination: AgentTabs.Destination) async -> [String: Any] {
+        guard Self.paired[destination.client] != nil, let browser = BridgeConnection.find(destination.connection)
+        else { return ["error": "tab-unavailable"] }
         let request = UUID().uuidString
         return await withCheckedContinuation { continuation in
-            agentFills[request] = PendingFill(continuation: continuation, remaining: browsers.count, error: ["error": "no-page"])
-            for browser in browsers {
-                browser.push(["push": "agent-fill", "request": request, "uuid": entry.uuid.uuidString, "vault": vault.url.path])
-            }
+            requests[request] = PendingRequest(destination: destination, continuation: continuation)
+            var message = payload
+            message["request"] = request
+            message["tabId"] = destination.tabID
+            browser.push(message)
             Task {
-                // Un navegador con una versión vieja de la extensión no contesta: se da lo que dijeron los demás.
                 try? await Task.sleep(for: .seconds(15))
-                guard let pending = self.agentFills[request] else { return }
-                self.finishAgentFill(request, pending.answered ? pending.error : ["error": "timeout"])
+                self.requests.removeValue(forKey: request)?.continuation.resume(returning: ["error": "timeout"])
             }
         }
     }
-
-    private func agentFillResult(_ message: [String: Any]) {
-        guard let request = message["request"] as? String, var pending = agentFills[request] else { return }
-        let result = message["result"] as? [String: Any] ?? ["error": "failed"]
-        if result["ok"] as? Bool == true { return finishAgentFill(request, result) }
-        // Con varios navegadores, el error más útil es el de uno que tenía la web abierta.
-        if result["error"] as? String != "no-page" { pending.error = result }
-        pending.remaining -= 1
-        pending.answered = true
-        agentFills[request] = pending
-        if pending.remaining <= 0 { finishAgentFill(request, pending.error) }
-    }
-
-    private func finishAgentFill(_ request: String, _ result: [String: Any]) {
-        guard let pending = agentFills.removeValue(forKey: request) else { return }
-        var reply: [String: Any] = [:]
-        if result["ok"] as? Bool == true { reply["filled"] = true } else { reply["error"] = result["error"] as? String ?? "failed" }
-        if let url = result["url"] as? String { reply["url"] = url }
-        pending.continuation.resume(returning: reply)
-    }
-
 
     /// Tarjetas o identidades de las bases abiertas, las usadas hace poco primero.
     private func formEntries(_ kind: EntryKind, in model: AppModel) -> [[String: Any]] {
@@ -484,15 +470,12 @@ private final class BridgeConnection: @unchecked Sendable {
     private var browser = L("El navegador")
     /// Se marca (en la cola de escritura) al cerrar, para no escribir en un descriptor ya cerrado.
     private var closed = false
-    /// Si la extensión de este navegador ya está emparejada (solo a esas se les pide rellenar por un agente).
-    private var isPaired = false
-
+    private let connection = UUID()
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var open: [ObjectIdentifier: BridgeConnection] = [:]
+    nonisolated(unsafe) private static var open: [UUID: BridgeConnection] = [:]
 
-    /// Navegadores conectados ahora mismo con la extensión emparejada.
-    static func paired() -> [BridgeConnection] {
-        lock.withLock { open.values.filter(\.isPaired) }
+    static func find(_ id: UUID) -> BridgeConnection? {
+        lock.withLock { open[id] }
     }
 
     /// Mensaje de Hush a la extensión sin que ella lo haya pedido (lleva `push`, no `id`).
@@ -506,26 +489,23 @@ private final class BridgeConnection: @unchecked Sendable {
     }
 
     func start() {
-        Self.lock.withLock { Self.open[ObjectIdentifier(self)] = self }
+        Self.lock.withLock { Self.open[connection] = self }
         Thread.detachNewThread { [self] in
             while let message = readMessage() {
                 if message["type"] as? String == "_bridge" {
                     if let name = message["browser"] as? String, !name.isEmpty { browser = name }
                     continue
                 }
-                if !isPaired, let client = message["client"] as? String, BrowserBridge.paired[client] != nil {
-                    Self.lock.withLock { isPaired = true }
-                }
                 if message["type"] as? String == "_reconnect" { continue }
                 let id = message["id"]
                 let browser = browser
                 Task { @MainActor in
-                    var reply = await BrowserBridge.shared.handle(message, browser: browser)
+                    var reply = await BrowserBridge.shared.handle(message, browser: browser, connection: self.connection)
                     reply["id"] = id
                     self.send(reply)
                 }
             }
-            Self.lock.withLock { _ = Self.open.removeValue(forKey: ObjectIdentifier(self)) }
+            Self.lock.withLock { _ = Self.open.removeValue(forKey: connection) }
             writeQueue.sync { closed = true; close(fd) }
         }
     }

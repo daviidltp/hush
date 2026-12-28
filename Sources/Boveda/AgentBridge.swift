@@ -252,7 +252,7 @@ final class AgentBridge {
                 return view.agentDetail(entry)
             }
             return ["error": "not-found"]
-        case "fill":
+        case "prepare-fill", "fill":
             guard let text = message["id"] as? String, let id = UUID(uuidString: text) else { return ["error": "not-found"] }
             for vault in model.openVaults where vault.isVisibleToAgents(id) {
                 guard let entry = vault.locate(id)?.entry else { continue }
@@ -261,13 +261,16 @@ final class AgentBridge {
                     return await cardFill(entry, in: vault, tab: tab, agent: agent, purpose: purpose)
                 }
                 guard entry.kind == .login else { return ["error": "not-login"] }
-                // Con la pestaña de browse, Hush rellena él mismo, sin extensión. Sin ella, por la extensión de Hush.
-                if let tab = message["tab"] as? String, !tab.isEmpty {
-                    return await browseFill(entry, in: vault.agentView, tab: tab, browse: message["browse"] as? String, agent: agent, purpose: purpose)
+                if message["type"] as? String == "prepare-fill" {
+                    let token = BrowserBridge.shared.agentTabs.reserve(agent: agent.key, vault: vault.url, entry: id)
+                    return ["filled": false, "tab": "hush:\(token)", "open": "about:blank#hush-\(token)",
+                            "next": "Open the returned URL in a NEW regular background tab with the Hush extension (omit isolatedContext). Navigate that same tab to the login form. Within 5 minutes call hush_fill with the same id and the returned hush: tab, not a browser page number."]
                 }
-                if let refused = await confirmUse(agent, entry: entry, vault: vault, field: FieldKey.password, purpose: purpose) { return refused }
-                Self.record(agent, title: entry.title, vault: vault.name)
-                return await BrowserBridge.shared.agentFill(entry, in: vault.agentView)
+                guard let tab = message["tab"] as? String, !tab.isEmpty else { return ["error": "bad-tab"] }
+                if tab.hasPrefix("hush:") {
+                    return await extensionFill(entry, in: vault, tab: tab, agent: agent, purpose: purpose)
+                }
+                return await browseFill(entry, in: vault.agentView, tab: tab, browse: message["browse"] as? String, agent: agent, purpose: purpose)
             }
             return ["error": "not-found"]
         case "secret":
@@ -313,7 +316,7 @@ final class AgentBridge {
         case "get": return requestedTitle(message).map { L("Ahora quiere leer «\($0)»") } ?? L("Ahora quiere leer una cuenta")
         case "fill" where requestedEntry(message)?.kind == .card:
             return L("Ahora quiere rellenar tu tarjeta «\(requestedTitle(message) ?? "")»")
-        case "fill", "secret":
+        case "prepare-fill", "fill", "secret":
             return requestedTitle(message).map { L("Ahora quiere usar la contraseña de «\($0)»") } ?? L("Ahora quiere usar una contraseña")
         case "save": return L("Ahora quiere guardar una cuenta nueva")
         case "update": return requestedTitle(message).map { L("Ahora quiere cambiar «\($0)»") } ?? L("Ahora quiere cambiar una cuenta")
@@ -588,6 +591,70 @@ final class AgentBridge {
         return nil
     }
 
+    // MARK: Rellenar en una pestaña reservada con la extensión
+
+    private func extensionFill(_ entry: KDBX.Entry, in vault: Vault, tab: String, agent: Agent, purpose: String) async -> [String: Any] {
+        let bridge = BrowserBridge.shared
+        func destination(minimumRemaining: Duration = .zero) -> AgentTabs.Destination? {
+            bridge.agentTabs.destination(for: tab, agent: agent.key, vault: vault.url, entry: entry.uuid, minimumRemaining: minimumRemaining)
+        }
+        guard let target = destination() else { return ["error": "tab-unavailable"] }
+        guard confirming.insert(tab).inserted else { return ["error": "pending"] }
+        defer { confirming.remove(tab) }
+
+        let probe = await bridge.request(["push": "agent-probe"], at: target)
+        guard let frames = probe["frames"] as? [[String: Any]] else {
+            if let error = probe["error"] as? String, ["timeout", "tab-unavailable"].contains(error) { return ["error": error] }
+            return ["error": "no-page"]
+        }
+        // El permiso y los sitios permitidos pueden cambiar durante la espera.
+        func choose(in view: Vault, login: KDBX.Entry) -> AgentTabs.Choice {
+            let plan = AgentTabs.choose(frames) { origin in
+                BrowserMatch.matches(page: origin, entry: login, related: Preferences.relatedSites, resolve: { view.resolve($0) })
+            }
+            if case let .fill(top, frame) = plan {
+                for origin in [top.origin, frame.origin] {
+                    guard let site = SaveLogin.siteKey(for: origin), !Preferences.disabledSites.contains(site)
+                    else { return .refuse("site-disabled") }
+                }
+            }
+            return plan
+        }
+        let initial = vault.agentView
+        let plan = choose(in: initial, login: entry)
+        if case let .refuse(code) = plan { return ["error": code] }
+        guard destination(minimumRemaining: .seconds(15)) == target else { return ["error": "tab-unavailable"] }
+        if let refused = await confirmUse(agent, entry: entry, vault: vault, field: FieldKey.password, purpose: purpose) { return refused }
+        guard destination(minimumRemaining: .seconds(15)) == target,
+              let open = AppModel.shared?.openVaults.first(where: { $0.url == vault.url }),
+              open.isVisibleToAgents(entry.uuid) else { return ["error": "tab-unavailable"] }
+        let view = open.agentView
+        guard let login = view.locate(entry.uuid)?.entry, login.kind == .login,
+              view.resolve(login.userName) == initial.resolve(entry.userName),
+              view.resolve(login.string(FieldKey.password)) == initial.resolve(entry.string(FieldKey.password)),
+              case let .fill(top, frame) = plan, choose(in: view, login: login) == plan else { return ["error": "changed"] }
+        Self.record(agent, title: login.title, vault: vault.name)
+        // Caduca antes de que el puente deje de esperar (15 s), incluso si se duerme la extensión.
+        let deadline = Date().addingTimeInterval(10).timeIntervalSince1970 * 1000
+        let result = await bridge.request(["push": "agent-write", "deadline": deadline, "top": top.target, "frame": frame.target,
+                                           "user": view.resolve(login.userName), "password": view.resolve(login.string(FieldKey.password))], at: target)
+        if let error = result["error"] as? String, ["changed", "timeout", "tab-unavailable", "site-disabled"].contains(error) { return ["error": error] }
+        guard let names = result["filled"] as? [String] else { return ["error": "fill-failed"] }
+        let filled = ["username", "password"].filter { names.contains($0) }
+        guard !filled.isEmpty else { return ["error": "no-field"] }
+        AppModel.shared?.noteActivity()
+        AppModel.markUsed(entry.uuid, in: vault.url)
+        return Self.loginReply(filled, page: frame.origin)
+    }
+
+    private static func loginReply(_ filled: [String], page: String) -> [String: Any] {
+        var reply: [String: Any] = ["filled": filled, "site": BrowseFill.host(of: page)]
+        if !filled.contains("password") {
+            reply["next"] = "Only the username was filled. Continue to the password step, then call hush_fill again with the same tab."
+        }
+        return reply
+    }
+
     // MARK: Rellenar en una pestaña de browse
 
     /// `hush_fill` con `tab`: Hush mira la pestaña (sin secretos), comprueba que ella y el marco del formulario son de una
@@ -634,11 +701,7 @@ final class AgentBridge {
             if let filled = result["filled"] as? [String] {
                 AppModel.shared?.noteActivity()
                 AppModel.markUsed(entry.uuid, in: vault.url)
-                var reply: [String: Any] = ["filled": filled, "site": BrowseFill.host(of: frame.url)]
-                if !filled.contains("password") {
-                    reply["next"] = "Only the username was filled. Continue to the password step, then call hush_fill again with the same tab."
-                }
-                return reply
+                return Self.loginReply(filled, page: frame.url)
             }
             let code = result["error"] as? String ?? "fill-failed"
             if code != "changed" { return ["error": code == "no-field" ? "no-field" : "fill-failed"] }

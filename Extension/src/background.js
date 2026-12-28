@@ -11,9 +11,8 @@ function connect() {
   port = api.runtime.connectNative(HOST);
   port.onMessage.addListener((message) => {
     if (!message.error) retryDelay = 2000;
-    // Hush pide rellenar en nombre de un agente (Claude Code, Codex…): ver agentFill.
-    if (message.push === "agent-fill") {
-      agentFill(message);
+    if (message.push === "agent-probe" || message.push === "agent-write") {
+      agentRequest(message);
       return;
     }
     const waiting = pending.get(message.id);
@@ -163,61 +162,57 @@ async function fillTab(tab, entry, explicit, frame = { frameId: 0, url: tab.url 
   return { ok: true, filled: answer?.filled === true || (frame.frameId === 0 && answer?.filled !== false), totpCopied: !!reply.totpCopied };
 }
 
-/// Marcos de la pestaña con un campo de inicio de sesión a la vista, el principal primero. Muchas webs ponen el
-/// formulario en un iframe de otra dirección (App Store Connect lo carga de idmsa.apple.com).
-async function loginFrames(tab) {
-  let frames;
-  try {
-    const results = await api.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: () => location.href });
-    frames = results.map((result) => ({ frameId: result.frameId, url: result.result }));
-  } catch {
-    frames = [{ frameId: 0, url: tab.url }];
-  }
-  frames = frames.filter((frame) => typeof frame.url === "string" && /^https?:/.test(frame.url));
-  frames.sort((a, b) => (a.frameId !== 0) - (b.frameId !== 0));
-  const found = [];
-  for (const frame of frames) {
-    const answer = await api.tabs.sendMessage(tab.id, { type: "hush-probe" }, { frameId: frame.frameId }).catch(() => null);
-    if (answer?.field) found.push(frame);
-  }
-  return found;
+// Una pestaña nueva, antes de visitar la web. Solo Hush puede emitir una reserva válida.
+// No se usa un pageId del agente, la pestaña activa ni una búsqueda entre pestañas.
+api.tabs.onUpdated.addListener((tabId, change, tab) => {
+  const match = /^about:blank#hush-([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/.exec(change.url || "");
+  if (match && tab?.incognito === false) call("agent-bind", { token: match[1], tabId });
+});
+
+async function agentFrames(tabId) {
+  const results = await api.scripting.executeScript({
+    target: { tabId, allFrames: true }, injectImmediately: true, func: () => self.origin,
+  });
+  const frames = await Promise.all(results.map(async ({ frameId, result: origin, documentId }) => {
+    if (!/^https?:\/\//.test(origin)) return null;
+    const target = documentId ? { frameId, documentId } : { frameId };
+    const info = await Promise.race([
+      api.tabs.sendMessage(tabId, { type: "hush-agent-probe" }, target).catch(() => null),
+      new Promise(resolve => setTimeout(() => resolve(null), 2000)),
+    ]);
+    if (!info?.document || info.origin !== origin) return null;
+    return { ...info, frameId, documentId };
+  }));
+  return frames.filter(Boolean);
 }
 
-/// Un agente ha pedido a Hush rellenar una cuenta (herramienta hush_fill). La contraseña va de Hush a la página
-/// como al rellenar tú, y al agente solo se le dice si ha ido bien. Se busca una pestaña abierta de esa web,
-/// empezando por la que se ve en cada ventana, y en ella el marco con el formulario (la página o un iframe).
-/// Hush comprueba la web de cada marco igual que siempre (explicit: false): solo se rellena un marco cuya
-/// dirección coincide con la de la cuenta, nunca un iframe de otra web.
-async function agentFill({ request, uuid, vault }) {
-  let result = { error: "no-page" };
-  const note = (reply, tab) => {
-    if (reply.ok) result = { error: "no-field", url: tab.url };
-    else if (reply.locked) result = { error: "locked" };
-    else if (reply.error !== "wrong-site" && reply.error !== "no-page" && result.error === "no-page") result = { error: reply.error };
-  };
+// Comprueba los dos documentos de nuevo después de Touch ID. El identificador del script
+// protege también en navegadores sin documentId y si se recarga la misma dirección.
+async function agentRequest({ push, request, tabId, top, frame, user, password, deadline }) {
+  let reply = {};
   try {
-    const tabs = (await api.tabs.query({})).filter((tab) => /^https?:/.test(tab.url || ""));
-    tabs.sort((a, b) => (b.active - a.active) || ((b.lastAccessed || 0) - (a.lastAccessed || 0)));
-    search: for (const tab of tabs) {
-      const frames = await loginFrames(tab);
-      for (const frame of frames) {
-        const reply = await fillTab(tab, { uuid, vault }, false, frame);
-        if (reply.ok && reply.filled) {
-          result = { ok: true, url: tab.url };
-          break search;
-        }
-        note(reply, tab);
-        if (reply.locked) break search;
+    const frames = await agentFrames(tabId);
+    if (push === "agent-probe") {
+      reply = { frames };
+    } else {
+      const current = (expected) => frames.find((f) =>
+        f.frameId === expected.frameId && f.origin === expected.origin && f.document === expected.document);
+      const dest = current(frame);
+      if (!Number.isFinite(deadline) || Date.now() >= deadline) {
+        reply = { error: "timeout" };
+      } else if (top.frameId !== 0 || !current(top) || !dest) {
+        reply = { error: "changed" };
+      } else {
+        const target = { frameId: dest.frameId };
+        if (dest.documentId) target.documentId = dest.documentId;
+        const answer = await api.tabs.sendMessage(tabId, {
+          type: "hush-agent-write", deadline, origin: dest.origin, document: dest.document, user, password,
+        }, target);
+        reply = ["timeout", "site-disabled"].includes(answer?.error) ? { error: answer.error } : { filled: answer?.filled };
       }
-      // Sin formulario a la vista en ningún marco: se pregunta por la página para saber si es la web de la cuenta
-      // (y decir al agente que vaya al formulario) o es otra.
-      if (!frames.some((frame) => frame.frameId === 0)) note(await fillTab(tab, { uuid, vault }, false), tab);
-      if (result.error === "locked") break;
     }
-  } catch {
-    result = { error: "failed" };
-  }
-  call("agent-fill-result", { request, result });
+  } catch {} // No reenviar errores de la página.
+  call("agent-reply", { request, ...reply });
 }
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
