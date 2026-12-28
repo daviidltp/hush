@@ -42,7 +42,7 @@ struct BovedaApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
-        if Preferences.hideDockIcon { NSApp.setActivationPolicy(.accessory) }
+        NSApp.setActivationPolicy(Preferences.hideDockIcon ? .accessory : .regular)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

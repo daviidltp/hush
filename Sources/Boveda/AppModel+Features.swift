@@ -363,7 +363,15 @@ final class WindowCloser: NSObject {
 
     @objc private func closeClicked(_ sender: NSButton) {
         guard let window = sender.window else { return }
-        if Preferences.menuBarIcon || Preferences.hideDockIcon { window.orderOut(nil) } else { window.close() }
+        if Preferences.menuBarIcon || Preferences.hideDockIcon {
+            window.orderOut(nil)
+            // Al reabrir Hush, macOS puede haber vuelto a mostrarla en el Dock.
+            if Preferences.hideDockIcon, NSApp.activationPolicy() != .accessory {
+                AppModel.applyDockIcon(hidden: true)
+            }
+        } else {
+            window.close()
+        }
     }
 }
 
