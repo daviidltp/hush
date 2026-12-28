@@ -62,6 +62,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 ${UPDATE_KEYS}
 <key>CFBundleDevelopmentRegion</key><string>es</string>
 <key>CFBundleLocalizations</key><array>${LOCALIZATIONS}</array>
+<!-- Launch Services mantiene Hush fuera del Dock al reabrirla; el delegado aplica el ajuste al arrancar. -->
+<key>LSUIElement</key><true/>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 <key>NSPrincipalClass</key><string>NSApplication</string>
