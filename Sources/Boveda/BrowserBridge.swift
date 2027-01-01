@@ -162,7 +162,8 @@ final class BrowserBridge {
     /// Firefox y derivados (Zen, LibreWolf…) leen la carpeta de Mozilla.
     private static let firefoxFolders = ["Mozilla", "zen", "librewolf", "Waterfox"]
 
-    private func installHostManifests() {
+    /// Se repite al abrir Ajustes → Navegadores, por si has instalado o abierto un navegador después que Hush.
+    func installHostManifests() {
         let support = FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support")
         let bridge = Self.bridgeURL.path
         guard FileManager.default.isExecutableFile(atPath: bridge) else { return }
@@ -184,6 +185,8 @@ final class BrowserBridge {
             let folder = support.appending(path: name, directoryHint: .isDirectory)
             if FileManager.default.fileExists(atPath: folder.path) { write(chromium, into: folder) }
         }
+        // Una Ardia aparte, con su propia carpeta de datos.
+        for folder in Ardia.openFolders() { write(chromium, into: URL(fileURLWithPath: folder).appending(path: "Chromium", directoryHint: .isDirectory)) }
         let firefoxInstalled = Self.firefoxFolders.contains { FileManager.default.fileExists(atPath: support.appending(path: $0).path) }
         if firefoxInstalled {
             // Firefox (y Zen) buscan siempre en «Mozilla», aunque guarden sus perfiles en otra carpeta.

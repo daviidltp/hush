@@ -58,6 +58,7 @@ import Testing
         #expect(!BrowseFill.isValidTab("--code"))
         #expect(!BrowseFill.isValidTab(""))
         #expect(!BrowseFill.isValidTab("a b"))
+        #expect(!BrowseFill.isValidTab("tab-1\")//"))
         #expect(!BrowseFill.isValidTab("ñ"))
     }
 
@@ -77,14 +78,7 @@ import Testing
 
     // MARK: Ardia
 
-    let ardia = BrowseFill.Driver(tab: "tab-myd5kmg35cb9-4")
-
-    @Test func ardiaTabsAreTheirLongIds() {
-        #expect(ardia == .ardia(tab: "tab-myd5kmg35cb9-4"))
-        for tab in ["324324993", "work-mail", "t3", "tab-login-2", "tab-myd5kmg35cb9", "tab-myd5kmg35cb9-4\")//"] {
-            #expect(BrowseFill.Driver(tab: tab) == .browse)
-        }
-    }
+    let ardia = BrowseFill.Driver.ardia(tab: "tab-myd5kmg35cb9-4")
 
     @Test func readsArdiaAnswers() {
         let output = "ardia: aviso\n{\"success\":true,\"data\":{\"value\":{\"hush\":{\"frames\":[{\"path\":[0],\"id\":\"AB\",\"url\":\"https://a.com/\",\"origin\":\"https://a.com\",\"user\":true,\"password\":false}]}},\"logs\":[]},\"error\":null}\n"

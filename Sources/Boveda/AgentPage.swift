@@ -15,33 +15,21 @@ struct AgentPage: Sendable {
     /// Carpeta de datos de la Ardia que tiene la pestaña.
     private var ardiaFolder = ""
 
-    private init(tab: String, executable: String, ardiaFolder: String = "") {
-        driver = BrowseFill.Driver(tab: tab)
-        self.tab = tab
-        self.executable = executable
-        self.ardiaFolder = ardiaFolder
-    }
-
     /// Quién maneja la pestaña, o el código de error si no está lo que hace falta. `browse` es la ruta que encontró
     /// `hush-agent` en el PATH del agente; sin ella se usa donde lo instala `browse install`.
     static func find(_ tab: String, browse: String? = nil) async -> Result<AgentPage, Failure> {
         guard BrowseFill.isValidTab(tab) else { return .failure(Failure(code: "bad-tab")) }
-        if BrowseFill.Driver(tab: tab) == .browse {
-            return locateBrowse(browse).map { .success(AgentPage(tab: tab, executable: $0)) } ?? .failure(Failure(code: "no-browse"))
-        }
-        return await Task.detached(priority: .userInitiated) { () -> Result<AgentPage, Failure> in
-            let folders = Ardia.openFolders()
-            guard !folders.isEmpty, let command = Ardia.command() else { return .failure(Failure(code: "no-ardia")) }
-            // Puede haber otra Ardia aparte, solo para los agentes: vale la que tiene la pestaña.
-            var folder = folders[0]
-            if folders.count > 1 {
-                for other in folders {
-                    let windows = await launch(command, ["windows", "--json"], Ardia.environment(folder: other))
-                    if windows?.contains("\"\(tab)\"") == true { folder = other; break }
-                }
+        // Un nombre elegido en `browse` también puede empezar así: es de Ardia si una de las abiertas tiene esa pestaña
+        // (puede haber otra aparte, solo para los agentes).
+        if tab.hasPrefix("tab-"), let page = await Task.detached(priority: .userInitiated, operation: { () -> AgentPage? in
+            guard let command = Ardia.command() else { return nil }
+            for folder in Ardia.openFolders() {
+                let page = AgentPage(driver: .ardia(tab: tab), tab: tab, executable: command, ardiaFolder: folder)
+                if await page.ardia(["windows", "--json"])?.contains("\"\(tab)\"") == true { return page }
             }
-            return .success(AgentPage(tab: tab, executable: command, ardiaFolder: folder))
-        }.value
+            return nil
+        }).value { return .success(page) }
+        return locateBrowse(browse).map { .success(AgentPage(driver: .browse, tab: tab, executable: $0)) } ?? .failure(Failure(code: "no-browse"))
     }
 
     struct Failure: Error { let code: String }
@@ -74,15 +62,18 @@ struct AgentPage: Sendable {
         if driver == .browse {
             return await Self.launch(executable, ["execute", "--tab", tab, "--file", "-", "--timeoutMs", "30000"], input: script)
         }
-        // La firma se comprueba cada vez: entre mirar y rellenar puede pasar un Touch ID de minutos.
-        guard Ardia.isGenuine(command: executable) else { return nil }
         // Una sesión propia y de un solo uso: no cambia la pestaña con la que trabaja el agente ni se cruza con otro
         // relleno, y al cerrarla termina el proceso de Ardia por el que pasó el script.
         let session = ["--session", "hush-\(UUID().uuidString.prefix(8).lowercased())", "browse"]
-        let environment = Ardia.environment(folder: ardiaFolder)
-        let output = await Self.launch(executable, session + ["script", "--json", "--max-output", "0", "--timeout", "30s", "-"], environment, input: script)
-        _ = await Self.launch(executable, session + ["close"], environment)
+        let output = await ardia(session + ["script", "--json", "--max-output", "0", "--timeout", "30s", "-"], input: script)
+        _ = await ardia(session + ["close"])
         return output
+    }
+
+    /// Lanza la orden de Ardia. La firma se comprueba cada vez: entre mirar y rellenar puede pasar un Touch ID de minutos.
+    private func ardia(_ arguments: [String], input: String = "") async -> String? {
+        guard Ardia.isGenuine(command: executable) else { return nil }
+        return await Self.launch(executable, arguments, Ardia.environment(folder: ardiaFolder), input: input)
     }
 
     private static func launch(_ executable: String, _ arguments: [String], _ environment: [String: String]? = nil, input text: String = "") async -> String? {
@@ -131,10 +122,10 @@ enum Ardia {
     /// Todo tiene que llevar la firma de Ardia.
     static func isGenuine(command path: String) -> Bool {
         let bin = URL(fileURLWithPath: path).deletingLastPathComponent()
-        let files = [bin, bin.deletingLastPathComponent().appending(path: "libexec")].flatMap {
-            (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? []
-        }
-        return files.contains { $0.lastPathComponent == "ardia" } && files.allSatisfy(isSigned)
+        guard let files = try? [bin, bin.deletingLastPathComponent().appending(path: "libexec")].flatMap({
+            try FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)
+        }) else { return false }
+        return Set(files.map(\.lastPathComponent)).isSuperset(of: ["ardia", "ardia-core"]) && files.allSatisfy(isSigned)
     }
 
     /// Archivos ya comprobados. Leer entero `ardia-core` (90 MB) tarda medio segundo y se mira varias veces por relleno:

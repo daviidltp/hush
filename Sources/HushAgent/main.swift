@@ -291,7 +291,7 @@ func explain(_ error: String) -> String {
     case "card-field-missing": return "That tab lacks a visible card number field. Go to the step of the checkout with the card form (choose \"Card\" if needed), then call hush_fill again."
     case let code where code.hasPrefix("wrong-card-frame-"): return "The card form is in a frame from \(code.dropFirst(17)), which is neither this website nor a payment provider Hush knows, so it did not fill it. The user has to type the card there."
     case "no-browse": return "Hush could not find or run the browse command. Install browse in its usual place (~/.local/bin). For a login, omit tab to reserve a Hush extension tab. Never use a DevTools page number as a browse tab."
-    case "no-ardia": return "Hush found no open Ardia with its `ardia` command. Open Ardia and check that Settings → Plugins → Command Line is on. Hush only runs the command that Ardia itself installs and signs."
+    case "no-ardia": return "Hush could not run the `ardia` command. It only runs the one that Ardia itself installs and signs: reinstall it from Ardia (Settings → Plugins → Command Line)."
     case "bad-tab": return "Pass a tab from browse, a `tab-…` id from `ardia browse tab list` or the hush: tab from a reservation."
     case "tab-unavailable": return "The reserved tab is unavailable. Update or reload the Hush extension and check that it is paired and enabled in a regular browser context. Call hush_fill without tab to start again."
     case let code where code.hasPrefix("ardia-"): return "Ardia could not use that tab: \(code.dropFirst(6)). Nothing was filled. Check its `tab-…` id with `ardia browse tab list`; private windows do not work."
@@ -365,9 +365,9 @@ func callTool(_ name: String, _ arguments: [String: Any]) -> (text: String, isEr
     if let reason = arguments["reason"] as? String { request["reason"] = String(reason.unicodeScalars.prefix(2000)) }
     let reply = ask(request)
     if let error = reply["error"] as? String {
-        // «t3» no le dice a Hush de qué sesión de Ardia es, así que se ha buscado en `browse`.
-        let short = (request["tab"] as? String)?.wholeMatch(of: #/t[0-9]+/#) != nil && (error == "no-browse" || error.hasPrefix("browse-"))
-        return (short ? "If that is an Ardia tab, pass its `tab-…` id from `ardia browse tab list`. Nothing was filled." : explain(error), true)
+        // «t3» no dice de qué Ardia es, y una «tab-…» que no tiene ninguna abierta se ha buscado en `browse`.
+        let ardia = (request["tab"] as? String)?.wholeMatch(of: #/t[0-9]+|tab-.*/#) != nil && (error == "no-browse" || error.hasPrefix("browse-"))
+        return (ardia ? "No open browser has that tab, so nothing was filled. For Ardia, pass the `tab-…` id from `ardia browse tab list` (not t1, t2…), with Ardia open and Settings → Plugins → Command Line on. Private windows do not work." : explain(error), true)
     }
     let data = (try? JSONSerialization.data(withJSONObject: reply, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data()
     return (String(decoding: data, as: UTF8.self), false)

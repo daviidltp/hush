@@ -17,13 +17,8 @@ public enum BrowseFill {
     /// Con qué se maneja la pestaña. Los dos ejecutan JavaScript en un mundo aislado de la página, con otra API.
     public enum Driver: Equatable, Sendable {
         case browse
-        /// Identificador «tab-…» de la pestaña en Ardia.
+        /// Identificador «tab-…» de la pestaña en Ardia (ya validado con `isValidTab`).
         case ardia(tab: String)
-
-        /// «tab-myd5kmg35cb9-4» es de Ardia; todo lo demás, de `browse` (su número o un nombre elegido).
-        public init(tab: String) {
-            self = tab.wholeMatch(of: #/tab-(?=[a-z]*[0-9])[a-z0-9]{10,}-[a-z0-9]+/#) != nil ? .ardia(tab: tab) : .browse
-        }
 
         /// `run(frame, fn, arg, timeout)`: ejecuta `fn(root, arg)` dentro de un marco. Ardia busca el marco por su
         /// identificador; si ya no está, es que la página ha cambiado.

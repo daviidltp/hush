@@ -71,6 +71,7 @@ struct BrowserSettings: View {
             }
         }
         .onAppear {
+            BrowserBridge.shared.installHostManifests()
             paired = BrowserBridge.paired
             neverSites = Preferences.neverSaveSites
             disabledSites = Preferences.disabledSites

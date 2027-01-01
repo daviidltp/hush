@@ -7,11 +7,11 @@
 
 ## Relleno de agentes en Ardia
 
-Ejecuta `swift test --filter 'BrowseFillTests|CardFillTests'`. Para la prueba manual abre una Ardia oculta y vacía, con la misma `ARDIA_DATA_DIR` al llamar a `ardia`. Hush la encuentra aunque haya otra abierta:
+Ejecuta `swift test --filter 'BrowseFillTests|CardFillTests'`. Para la prueba manual abre una Ardia oculta y vacía, con la misma `ARDIA_DATA_DIR` al llamar a `ardia`. Ábrela antes que Hush, que así registra también ahí el puente de la extensión:
 
 `open -g -n --env ARDIA_BACKGROUND=1 --env ARDIA_TELEMETRY=0 --env ARDIA_DATA_DIR="$HOME/.hush-prueba" /Applications/Ardia.app`
 
-Abre el formulario con `ardia browse open`, saca su `tab-…` con `ardia browse tab list` y llama a `hush_fill`. Prueba un formulario normal, uno en un iframe de otro subdominio, uno en dos pasos y otra web, que debe quedar vacía. Repítelo con `browse`. La extensión se carga con `ardia browse cdp Extensions.loadUnpacked '{"path":"…/Extension/chromium"}' --target browser` y necesita el manifiesto de mensajería nativa en `Chromium/NativeMessagingHosts` de esa carpeta. Al acabar, cierra esa Ardia y borra su carpeta.
+Abre el formulario con `ardia browse open`, saca su `tab-…` con `ardia browse tab list` y llama a `hush_fill`. Prueba un formulario normal, uno en un iframe de otro subdominio, uno en dos pasos y otra web, que debe quedar vacía. Repítelo con `browse`. La extensión se carga con `ardia browse cdp Extensions.loadUnpacked '{"path":"…/Extension/chromium"}' --target browser`. Al acabar, cierra esa Ardia y borra su carpeta.
 
 ## Relleno de agentes con extensión
 

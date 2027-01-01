@@ -96,7 +96,7 @@ import Testing
         // Los dos scripts, y los de las contraseñas, son JavaScript válido, para browse y para Ardia.
         let context = try #require(JSContext())
         let login = BrowseFill.Frame(path: [0], url: stripe, origin: stripe, password: true)
-        let ardia = BrowseFill.Driver(tab: "tab-myd5kmg35cb9-4")
+        let ardia = BrowseFill.Driver.ardia(tab: "tab-myd5kmg35cb9-4")
         let scripts = [BrowseFill.Driver.browse, ardia].flatMap { driver in
             [CardFill.fillScript(driver, plan: split, values: values, forms: Self.forms), CardFill.probeScript(driver, forms: Self.forms),
              BrowseFill.probeScript(driver), BrowseFill.fillScript(driver, frame: login, topOrigin: shop, user: "a", password: "b")]
