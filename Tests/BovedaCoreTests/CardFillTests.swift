@@ -87,17 +87,21 @@ import Testing
         guard case let .ready(values) = CardFill.values(for: card()) else { Issue.record("sin datos"); return }
         let stripe = "https://js.stripe.com"
         let split = try plan([frame([], shop), frame([0], stripe, ["cc-number"]), frame([1], stripe, ["cc-exp"]), frame([2], stripe, ["cc-csc"])])
-        let script = CardFill.fillScript(split, values: values, forms: Self.forms)
+        let script = CardFill.fillScript(plan: split, values: values, forms: Self.forms)
         let line = try #require(script.split(separator: "\n").first { $0.hasPrefix("const arg = ") })
         let json = try #require(JSONSerialization.jsonObject(with: Data(line.dropFirst(12).dropLast(1).utf8)) as? [String: Any])
         let sent = try #require(json["targets"] as? [[String: Any]]).map { $0["values"] as? [String: String] }
         #expect(sent == [["cc-number": "4242424242424242"], ["cc-exp-month": "12", "cc-exp-year": "2034"], ["cc-csc": "987"]])
         #expect(!CardFill.probeScript(forms: Self.forms).contains("4242424242424242"))
-        // Los dos scripts, y los de las contraseñas, son JavaScript válido.
+        // Los dos scripts, y los de las contraseñas, son JavaScript válido, para browse y para Ardia.
         let context = try #require(JSContext())
         let login = BrowseFill.Frame(path: [0], url: stripe, origin: stripe, password: true)
-        for code in [script, CardFill.probeScript(forms: Self.forms), BrowseFill.probeScript,
-                     BrowseFill.fillScript(frame: login, topOrigin: shop, user: "a", password: "b")] {
+        let ardia = BrowseFill.Driver(tab: "tab-myd5kmg35cb9-4")
+        let scripts = [BrowseFill.Driver.browse, ardia].flatMap { driver in
+            [CardFill.fillScript(driver, plan: split, values: values, forms: Self.forms), CardFill.probeScript(driver, forms: Self.forms),
+             BrowseFill.probeScript(driver), BrowseFill.fillScript(driver, frame: login, topOrigin: shop, user: "a", password: "b")]
+        }
+        for code in scripts {
             context.exception = nil
             context.setObject(code, forKeyedSubscript: "code" as NSString)
             context.evaluateScript("new (Object.getPrototypeOf(async function () {}).constructor)('page', code)")

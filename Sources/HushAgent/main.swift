@@ -192,12 +192,12 @@ let baseTools: [[String: Any]] = [
     ],
     [
         "name": "hush_fill",
-        "description": "Log in on a website without seeing the password, or fill a payment card in a checkout form without seeing it. LOGIN: with the Hush extension (including Helium), call with just id and reason to reserve a tab. Follow the returned instructions to open a regular tab and call again with the returned hush: tab. With browse, use the tab id from browse instead. Hush types the username and password of this entry into the login form of that tab itself (also inside an iframe, such as Apple's sign-in), but only if the tab and the form's frame are on a website saved in the entry. Then submit the form yourself. If only the username was filled (sign-ins that ask for the email first), continue and call hush_fill again. Hush may ask the user for Touch ID depending on their agent and account settings, so the call may wait up to 3 minutes for them. If the site then asks for a 2FA code, get it with hush_get. CARD: open the checkout with browse until the card form is visible, then call this with the card's `id` and the browse `tab` (required). Hush fills number, expiry, CVV and cardholder name, also inside the payment provider's iframes (Stripe, Adyen, Redsys…), only on https pages and only in frames of that same site or a known payment provider. The user approves EVERY card fill with Touch ID, seeing the real website and which card it is; one approval is one attempt. The reply only says which fields were filled. Hush never presses Pay and never fills the PIN. Never read the card fields back from the page, and only fill a card for a purchase the user asked for.",
+        "description": "Log in on a website without seeing the password, or fill a payment card in a checkout form without seeing it. LOGIN: with the Hush extension (including Helium), call with just id and reason to reserve a tab. Follow the returned instructions to open a regular tab and call again with the returned hush: tab. With browse, use the tab id from browse instead. With Ardia, open the page with `ardia browse` and pass the `tab-…` id from `ardia browse tab list` (t1, t2… do not work here); Hush finds the right Ardia by itself, also one with its own data folder, and leaves your session as it was. Hush types the username and password of this entry into the login form of that tab itself (also inside an iframe, such as Apple's sign-in), but only if the tab and the form's frame are on a website saved in the entry. Then submit the form yourself. If only the username was filled (sign-ins that ask for the email first), continue and call hush_fill again. Hush may ask the user for Touch ID depending on their agent and account settings, so the call may wait up to 3 minutes for them. If the site then asks for a 2FA code, get it with hush_get. CARD: open the checkout with browse or `ardia browse` until the card form is visible, then call this with the card's `id` and that `tab` (required). Hush fills number, expiry, CVV and cardholder name, also inside the payment provider's iframes (Stripe, Adyen, Redsys…), only on https pages and only in frames of that same site or a known payment provider. The user approves EVERY card fill with Touch ID, seeing the real website and which card it is; one approval is one attempt. The reply only says which fields were filled. Hush never presses Pay and never fills the PIN. Never read the card fields back from the page, and only fill a card for a purchase the user asked for.",
         "inputSchema": [
             "type": "object",
             "properties": [
                 "id": ["type": "string", "description": "Entry id from hush_search."],
-                "tab": ["type": "string", "description": "For extension logins omit this to reserve a new tab, then pass the returned hush: identifier. Otherwise pass the browse tab id (the `tab` that browse returned, e.g. \"1234\" or \"work-mail\")."],
+                "tab": ["type": "string", "description": "For extension logins omit this to reserve a new tab, then pass the returned hush: identifier. Otherwise pass the browse tab id (the `tab` that browse returned, e.g. \"1234\" or \"work-mail\") or the Ardia one (e.g. \"tab-myd5kmg35cb9-4\", from `ardia browse tab list`)."],
             ],
             "required": ["id"],
         ],
@@ -281,8 +281,8 @@ func explain(_ error: String) -> String {
     case "locked": return "Hush is locked. Call hush_unlock to ask the user to unlock it, or ask them to do it."
     case "not-found": return "No entry with that id, or it is private (hidden from agents). Use hush_search to find what you can access."
     case "not-login": return "That entry is not a website login, so it cannot be filled."
-    case "card-secret": return "Card details are never handed over. To pay on a website, open the checkout with browse and call hush_fill with this id and the `tab`."
-    case "card-needs-tab": return "To fill a card, open the checkout with browse and call hush_fill with its `tab`."
+    case "card-secret": return "Card details are never handed over. To pay on a website, open the checkout with browse or `ardia browse` and call hush_fill with this id and the `tab`."
+    case "card-needs-tab": return "To fill a card, open the checkout with browse or `ardia browse` and call hush_fill with its `tab`."
     case "card-denied": return "The user did not approve filling this card. Nothing was filled. Do not retry unless the user asks you to."
     case "card-changed": return "The page changed while Hush was about to fill the card, so it stopped. Wait for the payment form to finish loading, then call hush_fill again (the user has to approve it again)."
     case "card-failed": return "Hush could not fill the card in that form. Do not retry in a loop: every attempt asks the user for Touch ID. Check that the card form is visible and tell the user if it fails again."
@@ -291,8 +291,10 @@ func explain(_ error: String) -> String {
     case "card-field-missing": return "That tab lacks a visible card number field. Go to the step of the checkout with the card form (choose \"Card\" if needed), then call hush_fill again."
     case let code where code.hasPrefix("wrong-card-frame-"): return "The card form is in a frame from \(code.dropFirst(17)), which is neither this website nor a payment provider Hush knows, so it did not fill it. The user has to type the card there."
     case "no-browse": return "Hush could not find or run the browse command. Install browse in its usual place (~/.local/bin). For a login, omit tab to reserve a Hush extension tab. Never use a DevTools page number as a browse tab."
-    case "bad-tab": return "Pass a tab from browse or the hush: tab from a reservation."
+    case "no-ardia": return "Hush found no open Ardia with its `ardia` command. Open Ardia and check that Settings → Plugins → Command Line is on. Hush only runs the command that Ardia itself installs and signs."
+    case "bad-tab": return "Pass a tab from browse, a `tab-…` id from `ardia browse tab list` or the hush: tab from a reservation."
     case "tab-unavailable": return "The reserved tab is unavailable. Update or reload the Hush extension and check that it is paired and enabled in a regular browser context. Call hush_fill without tab to start again."
+    case let code where code.hasPrefix("ardia-"): return "Ardia could not use that tab: \(code.dropFirst(6)). Nothing was filled. Check its `tab-…` id with `ardia browse tab list`; private windows do not work."
     case let code where code.hasPrefix("browse-"): return "browse could not use that tab: \(code.dropFirst(7)) Nothing was filled."
     case let code where code.hasPrefix("wrong-site-"): return "The tab is on \(code.dropFirst(11)), which is not a website saved in this entry, so Hush did not fill anything. Open the right login page in that tab or pick the right entry with hush_search."
     case let code where code.hasPrefix("wrong-frame-"): return "The login form is in a frame from \(code.dropFirst(12)), which is not a website saved in this entry, so Hush did not fill it."
@@ -362,7 +364,11 @@ func callTool(_ name: String, _ arguments: [String: Any]) -> (text: String, isEr
     // Si falta (un cliente con la lista de herramientas antigua), Hush avisa de que no ha dicho para qué.
     if let reason = arguments["reason"] as? String { request["reason"] = String(reason.unicodeScalars.prefix(2000)) }
     let reply = ask(request)
-    if let error = reply["error"] as? String { return (explain(error), true) }
+    if let error = reply["error"] as? String {
+        // «t3» no le dice a Hush de qué sesión de Ardia es, así que se ha buscado en `browse`.
+        let short = (request["tab"] as? String)?.wholeMatch(of: #/t[0-9]+/#) != nil && (error == "no-browse" || error.hasPrefix("browse-"))
+        return (short ? "If that is an Ardia tab, pass its `tab-…` id from `ardia browse tab list`. Nothing was filled." : explain(error), true)
+    }
     let data = (try? JSONSerialization.data(withJSONObject: reply, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data()
     return (String(decoding: data, as: UTF8.self), false)
 }
@@ -391,7 +397,7 @@ func handle(_ message: [String: Any]) {
             "protocolVersion": version,
             "capabilities": ["tools": [String: Any]()],
             "serverInfo": ["name": "hush", "version": info],
-            "instructions": "Hush is the user's password manager. Use hush_search to find a login. To log in, call hush_fill with the entry id to reserve an extension tab, or pass a tab from browse. Hush types the username and password into the page, you never see the password. To use a password or API key anywhere else (terminal, scripts, ssh…), call hush_secret and read the pipe it returns only inside the command that needs it, never printing it. hush_get gives the username, current 2FA code and notes. To pay with a saved card, open the checkout with browse and call hush_fill with the card's id and the tab: the user approves each fill with Touch ID, you never get the number, CVV or PIN, and Hush never presses Pay. To create, change or delete entries (logins, API keys, notes, cards, key files like .p8) without seeing secrets, use hush_save, hush_update and hush_delete with file paths; the user confirms each with Touch ID and can always undo. Always pass `reason`: the user reads it in the Touch ID prompt to decide. Private entries are never returned.",
+            "instructions": "Hush is the user's password manager. Use hush_search to find a login. To log in, call hush_fill with the entry id to reserve an extension tab, or pass a tab from browse or from Ardia (its `tab-…` id in `ardia browse tab list`). Hush types the username and password into the page, you never see the password. To use a password or API key anywhere else (terminal, scripts, ssh…), call hush_secret and read the pipe it returns only inside the command that needs it, never printing it. hush_get gives the username, current 2FA code and notes. To pay with a saved card, open the checkout with browse or `ardia browse` and call hush_fill with the card's id and the tab: the user approves each fill with Touch ID, you never get the number, CVV or PIN, and Hush never presses Pay. To create, change or delete entries (logins, API keys, notes, cards, key files like .p8) without seeing secrets, use hush_save, hush_update and hush_delete with file paths; the user confirms each with Touch ID and can always undo. Always pass `reason`: the user reads it in the Touch ID prompt to decide. Private entries are never returned.",
         ]])
     case "ping":
         send(["jsonrpc": "2.0", "id": id, "result": [String: Any]()])

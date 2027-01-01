@@ -1,8 +1,8 @@
 import Foundation
 
-/// `hush_fill` sin extensión: Hush rellena el inicio de sesión en una pestaña de `browse` (la herramienta con la que los
-/// agentes manejan el navegador) ejecutando él mismo `browse execute --tab <tab>`. Aquí están los dos scripts y cómo se
-/// lee su salida; quien lanza `browse` es `AgentBridge`.
+/// `hush_fill` sin extensión: Hush rellena el inicio de sesión en la pestaña que maneja un agente, con `browse` o con la
+/// orden de Ardia (`Driver`), ejecutando él mismo un script en ella. Aquí están los dos scripts y cómo se lee su salida;
+/// quien lanza la orden es `AgentPage`.
 ///
 /// 1. `probeScript` (sin secretos) recorre la página y sus iframes y dice, de cada marco, su dirección y si tiene
 ///    campo de usuario o de contraseña. Hush elige el marco con `choose`: la pestaña y el marco tienen que ser de una
@@ -11,9 +11,48 @@ import Foundation
 ///    pestaña y el marco siguen en el mismo origen. Si algo falla devuelve solo un código: `browse` reenvía el mensaje de
 ///    cualquier error y su relay lo apunta en el log, así que este script nunca deja escapar uno.
 ///
-/// La contraseña llega a `browse` por la entrada estándar (`--file -`): ni en los argumentos (lista de procesos) ni
-/// en un archivo. Lo que `browse` contesta nunca se reenvía al agente: Hush solo lee el objeto `{"hush": …}`.
+/// La contraseña llega a la orden por la entrada estándar: ni en los argumentos (lista de procesos) ni en un archivo.
+/// Lo que contesta nunca se reenvía al agente: Hush solo lee el objeto `{"hush": …}`.
 public enum BrowseFill {
+    /// Con qué se maneja la pestaña. Los dos ejecutan JavaScript en un mundo aislado de la página, con otra API.
+    public enum Driver: Equatable, Sendable {
+        case browse
+        /// Identificador «tab-…» de la pestaña en Ardia.
+        case ardia(tab: String)
+
+        /// «tab-myd5kmg35cb9-4» es de Ardia; todo lo demás, de `browse` (su número o un nombre elegido).
+        public init(tab: String) {
+            self = tab.wholeMatch(of: #/tab-(?=[a-z]*[0-9])[a-z0-9]{10,}-[a-z0-9]+/#) != nil ? .ardia(tab: tab) : .browse
+        }
+
+        /// `run(frame, fn, arg, timeout)`: ejecuta `fn(root, arg)` dentro de un marco. Ardia busca el marco por su
+        /// identificador; si ya no está, es que la página ha cambiado.
+        var prelude: String {
+            switch self {
+            case .browse: #"""
+                const run = (frame, fn, arg, timeout) => {
+                  let scope = page;
+                  for (const i of frame.path) scope = scope.frameLocator(`iframe >> nth=${i}`);
+                  return scope.locator(":root").evaluate(fn, arg, { timeout });
+                };
+                """#
+            case let .ardia(tab): #"""
+                const within = (ms, work) => Promise.race([work, sleep(ms).then(() => { throw new Error("The page did not answer"); })]);
+                let picked = false;
+                const list = async () => {
+                  if (!picked) await browse("tab", "\#(tab)");
+                  picked = true;
+                  return await page.frames();
+                };
+                const run = async (frame, fn, arg, timeout) => {
+                  const found = (await list()).find((item) => frame.path.length ? item.id === frame.id : item.main);
+                  return found ? await within(timeout, found.evaluate(fn, null, arg)) : { error: "changed" };
+                };
+                """#
+            }
+        }
+    }
+
     public struct Frame: Equatable, Sendable {
         /// Posición del marco: [] es la página; [0, 2] es el tercer iframe del primer iframe.
         public let path: [Int]
@@ -23,9 +62,11 @@ public enum BrowseFill {
         public let password: Bool
         /// Campos de tarjeta (nombres de `autocomplete`), solo con el script de `CardFill`.
         public let card: [String]
+        /// Identificador del marco en el navegador (solo Ardia).
+        public let id: String?
 
-        public init(path: [Int], url: String, origin: String, user: Bool = false, password: Bool = false, card: [String] = []) {
-            self.path = path; self.url = url; self.origin = origin; self.user = user; self.password = password; self.card = card
+        public init(path: [Int], url: String, origin: String, user: Bool = false, password: Bool = false, card: [String] = [], id: String? = nil) {
+            self.path = path; self.url = url; self.origin = origin; self.user = user; self.password = password; self.card = card; self.id = id
         }
 
         public var hasLoginField: Bool { user || password }
@@ -38,7 +79,7 @@ public enum BrowseFill {
         case refuse(String)
     }
 
-    /// Tab de `browse`: su número o un nombre elegido («work-mail»). Nunca empieza por «-», para que no pase por opción.
+    /// Tab de `browse` (su número o un nombre elegido, «work-mail») o de Ardia («tab-…»). Nunca empieza por «-», para que no pase por opción.
     public static func isValidTab(_ tab: String) -> Bool {
         guard (1...64).contains(tab.count), !tab.hasPrefix("-") else { return false }
         return tab.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) && $0.isASCII || "._-".unicodeScalars.contains($0) }
@@ -59,13 +100,18 @@ public enum BrowseFill {
         return .refuse("no-field")
     }
 
-    /// El objeto que devolvió el script (`{"hush": …}`), sin nada más de la salida de `browse`.
-    public static func result(in output: String) -> [String: Any]? {
-        for line in output.split(separator: "\n") where line.hasPrefix("{\"hush\":") {
-            if let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
-               let hush = object["hush"] as? [String: Any] { return hush }
+    /// El objeto que devolvió el script (`{"hush": …}`), sin nada más de la salida de la orden.
+    /// `browse` lo escribe tal cual en su línea; Ardia, dentro de `{"success":true,"data":{"value":…}}`.
+    public static func result(in output: String, from driver: Driver = .browse) -> [String: Any]? {
+        switch driver {
+        case .browse: object(in: output, startingWith: "{\"hush\":")?["hush"] as? [String: Any]
+        case .ardia: ((object(in: output, startingWith: "{\"success\":")?["data"] as? [String: Any])?["value"] as? [String: Any])?["hush"] as? [String: Any]
         }
-        return nil
+    }
+
+    private static func object(in output: String, startingWith prefix: String) -> [String: Any]? {
+        output.split(separator: "\n").lazy.filter { $0.hasPrefix(prefix) }
+            .compactMap { (try? JSONSerialization.jsonObject(with: Data($0.utf8))) as? [String: Any] }.first
     }
 
     /// Los marcos que encontró `probeScript`.
@@ -73,7 +119,7 @@ public enum BrowseFill {
         (result["frames"] as? [[String: Any]] ?? []).compactMap { item in
             guard let path = item["path"] as? [Int], let url = item["url"] as? String, let origin = item["origin"] as? String else { return nil }
             return Frame(path: path, url: url, origin: origin, user: item["user"] as? Bool ?? false, password: item["password"] as? Bool ?? false,
-                         card: item["card"] as? [String] ?? [])
+                         card: item["card"] as? [String] ?? [], id: item["id"] as? String)
         }
     }
 
@@ -82,8 +128,13 @@ public enum BrowseFill {
         URLComponents(string: url)?.host ?? "?"
     }
 
-    /// Primera línea de un error de `browse` al mirar la pestaña (aquí aún no hay ningún secreto), recortada.
-    public static func errorLine(in output: String) -> String {
+    /// Primera línea de un error al mirar la pestaña (aquí aún no hay ningún secreto), recortada.
+    public static func errorLine(in output: String, from driver: Driver = .browse) -> String {
+        var output = output
+        if driver != .browse, let message = object(in: output, startingWith: "{\"success\":")?["error"] as? String {
+            // «line 2: Ardia has no tab … (in call 1, `tab`)»: el agente no ha escrito ese script.
+            output = message.replacing(#/^line \d+: /#, with: "").replacing(#/ \(in call \d+, [^)]*\)/#, with: "")
+        }
         let lines = output.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
         let line = lines.first { !$0.isEmpty && !$0.hasPrefix("tab:") } ?? "no answer"
         let clean = line.hasPrefix("Error: ") ? String(line.dropFirst(7)) : line
@@ -92,7 +143,7 @@ public enum BrowseFill {
 
     // MARK: Scripts
 
-    /// Función que corre dentro de cada marco (con `locator(":root").evaluate`). Sin `arg` solo describe el marco; con
+    /// Función que corre dentro de cada marco. Sin `arg` solo describe el marco; con
     /// `arg` rellena, pero solo si el marco sigue en `arg.origin`. Busca los campos como la extensión (content.js):
     /// la primera contraseña visible y el campo de texto anterior de su formulario o, si no hay contraseña, el primer
     /// campo de usuario (inicio de sesión en dos pasos, como el de Apple). Nunca devuelve lo que hay escrito.
@@ -162,51 +213,77 @@ public enum BrowseFill {
     """#
 
     /// Mira la página y sus iframes. No lleva ningún secreto.
-    public static let probeScript = walkScript(inPage)
+    public static func probeScript(_ driver: Driver = .browse) -> String { walkScript(inPage, driver) }
 
     /// Recorre la página y sus iframes a la vista (hasta 3 niveles y 25 marcos) y describe cada uno con `inPage`.
-    static func walkScript(_ inPage: String) -> String {
-        #"""
-        const inPage = \#(inPage);
-        const frames = [];
-        const queue = [[]];
-        while (queue.length && frames.length < 25) {
-          const path = queue.shift();
-          let scope = page;
-          for (const i of path) scope = scope.frameLocator(`iframe >> nth=${i}`);
-          try {
-            const info = await scope.locator(":root").evaluate(inPage, null, { timeout: 3000 });
-            frames.push({ ...info, path });
-            if (path.length < 3) {
-              // Las pasarelas meten muchos iframes ocultos: esos no se miran.
-              const shown = await scope.locator("iframe").evaluateAll((els) => els.map((el) => {
-                const rect = el.getBoundingClientRect();
-                return rect.width >= 20 && rect.height >= 10;
-              }));
-              shown.slice(0, 40).forEach((ok, i) => { if (ok) queue.push([...path, i]); });
+    static func walkScript(_ inPage: String, _ driver: Driver) -> String {
+        switch driver {
+        case .browse: #"""
+            const inPage = \#(inPage);
+            const frames = [];
+            const queue = [[]];
+            while (queue.length && frames.length < 25) {
+              const path = queue.shift();
+              let scope = page;
+              for (const i of path) scope = scope.frameLocator(`iframe >> nth=${i}`);
+              try {
+                const info = await scope.locator(":root").evaluate(inPage, null, { timeout: 3000 });
+                frames.push({ ...info, path });
+                if (path.length < 3) {
+                  // Las pasarelas meten muchos iframes ocultos: esos no se miran.
+                  const shown = await scope.locator("iframe").evaluateAll((els) => els.map((el) => {
+                    const rect = el.getBoundingClientRect();
+                    return rect.width >= 20 && rect.height >= 10;
+                  }));
+                  shown.slice(0, 40).forEach((ok, i) => { if (ok) queue.push([...path, i]); });
+                }
+              } catch (error) {
+                if (!path.length) throw error;
+              }
             }
-          } catch (error) {
-            if (!path.length) throw error;
-          }
+            return { hush: { frames } };
+            """#
+        // Ardia da todos los marcos de una vez, con su padre. El tamaño de un iframe se mide desde dentro.
+        case .ardia: #"""
+            const inPage = \#(inPage);
+            \#(driver.prelude)
+            const all = await list();
+            const frames = [];
+            const look = async (item) => {
+              try {
+                const shown = await within(3000, item.frame.evaluate(() => innerWidth >= 20 && innerHeight >= 10));
+                if (!shown && item.path.length) return null;
+                return { ...(await within(3000, item.frame.evaluate(inPage, null, null))), path: item.path, id: item.frame.id };
+              } catch (error) {
+                if (!item.path.length) throw error;
+                return null;
+              }
+            };
+            let level = all.filter((frame) => frame.main).map((frame) => ({ frame, path: [] }));
+            while (level.length && frames.length < 25) {
+              const found = (await Promise.all(level.map(look))).filter(Boolean).slice(0, 25 - frames.length);
+              frames.push(...found);
+              level = found.filter(({ path }) => path.length < 3).flatMap(({ id, path }) =>
+                all.filter((frame) => frame.parent === id).slice(0, 40).map((frame, i) => ({ frame, path: [...path, i] })));
+            }
+            return { hush: { frames } };
+            """#
         }
-        return { hush: { frames } };
-        """#
     }
 
     /// Rellena el marco elegido. Comprueba de nuevo, dentro de la página, que la pestaña y el marco siguen en el mismo
     /// origen; si no, devuelve «changed» y Hush vuelve a mirar. Cualquier error se convierte en un código sin mensaje.
-    public static func fillScript(frame: Frame, topOrigin: String, user: String, password: String) -> String {
-        let values: [String: Any] = ["path": frame.path, "origin": frame.origin, "top": topOrigin, "user": user, "password": password]
+    public static func fillScript(_ driver: Driver = .browse, frame: Frame, topOrigin: String, user: String, password: String) -> String {
+        let values: [String: Any] = ["path": frame.path, "id": frame.id ?? "", "origin": frame.origin, "top": topOrigin, "user": user, "password": password]
         let json = (try? JSONSerialization.data(withJSONObject: values, options: [.sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? "null"
         return #"""
         const inPage = \#(inPage);
         const arg = \#(json);
+        \#(driver.prelude)
         try {
-          const top = await page.locator(":root").evaluate(() => location.origin, null, { timeout: 3000 });
+          const top = await run({ path: [] }, () => location.origin, null, 3000);
           if (top !== arg.top) return { hush: { error: "changed" } };
-          let scope = page;
-          for (const i of arg.path) scope = scope.frameLocator(`iframe >> nth=${i}`);
-          const result = await scope.locator(":root").evaluate(inPage, { origin: arg.origin, user: arg.user, password: arg.password }, { timeout: 3000 });
+          const result = await run(arg, inPage, { origin: arg.origin, user: arg.user, password: arg.password }, 3000);
           if (result && Array.isArray(result.filled)) return { hush: { filled: result.filled } };
           return { hush: { error: result && result.error === "changed" ? "changed" : "no-field" } };
         } catch (error) {

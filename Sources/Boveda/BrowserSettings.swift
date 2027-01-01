@@ -18,7 +18,7 @@ struct BrowserSettings: View {
                     Button("Mostrar en Finder") { NSWorkspace.shared.activateFileViewerSelecting([BrowserBridge.extensionFolder.appending(path: "chromium")]) }
                         .buttonStyle(GButtonStyle(compact: true))
                 }
-                step(2, L("Chrome, Brave, Edge, Arc o Helium: ve a «extensiones», activa el «modo de desarrollador» y pulsa «Cargar descomprimida». Elige la carpeta «chromium».")) {
+                step(2, L("Chrome, Brave, Edge, Arc, Helium o Ardia: ve a «extensiones», activa el «modo de desarrollador» y pulsa «Cargar descomprimida». Elige la carpeta «chromium».")) {
                     EmptyView()
                 }
                 step(3, L("Firefox o Zen: en about:config pon xpinstall.signatures.required en false. Después arrastra «Hush.xpi» a la ventana del navegador.")) {

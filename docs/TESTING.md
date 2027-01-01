@@ -5,6 +5,14 @@
 - En iPhone, genera primero el proyecto con XcodeGen y ejecuta `xcodebuild test -scheme Hush` en el simulador. Para probar la interfaz con la base demo, cópiala a «En mi iPhone» y usa `--launch-args -HushTestPassword "$(cat /Volumes/SSD/Proyectos/Hush/.demo-boveda/password.txt)"` solo en debug.
 - Windows: `cargo test --manifest-path windows/src-tauri/Cargo.toml` y `swift test --filter WindowsCompatTests` para la compatibilidad con el Mac. El CI de Windows compila, prueba y saca capturas en un Windows real (ver [su guía](../windows/README.md)).
 
+## Relleno de agentes en Ardia
+
+Ejecuta `swift test --filter 'BrowseFillTests|CardFillTests'`. Para la prueba manual abre una Ardia oculta y vacía, con la misma `ARDIA_DATA_DIR` al llamar a `ardia`. Hush la encuentra aunque haya otra abierta:
+
+`open -g -n --env ARDIA_BACKGROUND=1 --env ARDIA_TELEMETRY=0 --env ARDIA_DATA_DIR="$HOME/.hush-prueba" /Applications/Ardia.app`
+
+Abre el formulario con `ardia browse open`, saca su `tab-…` con `ardia browse tab list` y llama a `hush_fill`. Prueba un formulario normal, uno en un iframe de otro subdominio, uno en dos pasos y otra web, que debe quedar vacía. Repítelo con `browse`. La extensión se carga con `ardia browse cdp Extensions.loadUnpacked '{"path":"…/Extension/chromium"}' --target browser` y necesita el manifiesto de mensajería nativa en `Chromium/NativeMessagingHosts` de esa carpeta. Al acabar, cierra esa Ardia y borra su carpeta.
+
 ## Relleno de agentes con extensión
 
 Ejecuta `swift test --filter AgentTabsTests` y `node --test Tests/Extension/agent-fill.test.js`. Para la prueba manual usa una base desechable y un perfil de prueba con la extensión emparejada y actualizada.

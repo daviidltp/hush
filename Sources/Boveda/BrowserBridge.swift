@@ -136,13 +136,18 @@ final class BrowserBridge {
 
     nonisolated private static func parentIsBrowser(_ pid: pid_t) -> Bool {
         guard pid > 1 else { return false }
+        let teams = browserTeams.map { "certificate leaf[subject.OU] = \"\($0)\"" }.joined(separator: " or ")
+        // De Ardia solo vale el navegador: su orden para agentes lleva la misma firma.
+        return isSigned(pid, "anchor apple generic and (\(teams))") || isSigned(pid, Ardia.browser)
+    }
+
+    /// Si un proceso en marcha cumple un requisito de firma.
+    nonisolated static func isSigned(_ pid: pid_t, _ rule: String) -> Bool {
         var code: SecCode?
         let attributes = [kSecGuestAttributePid: pid] as CFDictionary
         guard SecCodeCopyGuestWithAttributes(nil, attributes, [], &code) == errSecSuccess, let code else { return false }
-        let teams = browserTeams.map { "certificate leaf[subject.OU] = \"\($0)\"" }.joined(separator: " or ")
         var requirement: SecRequirement?
-        guard SecRequirementCreateWithString("anchor apple generic and (\(teams))" as CFString, [], &requirement) == errSecSuccess,
-              let requirement else { return false }
+        guard SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess, let requirement else { return false }
         return SecCodeCheckValidity(code, [], requirement) == errSecSuccess
     }
 
@@ -152,7 +157,7 @@ final class BrowserBridge {
     private static let chromiumFolders = [
         "Google/Chrome", "Google/Chrome Beta", "Google/Chrome Canary", "Chromium", "BraveSoftware/Brave-Browser",
         "Microsoft Edge", "Vivaldi", "Arc/User Data", "Dia/User Data", "Comet", "com.operasoftware.Opera",
-        "net.imput.helium",
+        "net.imput.helium", "com.ardia.browser/Chromium",
     ]
     /// Firefox y derivados (Zen, LibreWolf…) leen la carpeta de Mozilla.
     private static let firefoxFolders = ["Mozilla", "zen", "librewolf", "Waterfox"]

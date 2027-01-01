@@ -1,7 +1,7 @@
 import Foundation
 import KDBXKit
 
-/// `hush_fill` con una tarjeta: rellena un formulario de pago en una pestaña de `browse`, como `BrowseFill` con las
+/// `hush_fill` con una tarjeta: rellena un formulario de pago en la pestaña que maneja un agente, como `BrowseFill` con las
 /// contraseñas. Una tarjeta no tiene web guardada, así que en lugar de comparar con ella se exige:
 ///
 /// 1. La pestaña va por https, y Touch ID enseña en cada uso su dominio real y qué tarjeta es (lo pide `AgentBridge`).
@@ -237,26 +237,25 @@ public enum CardFill {
     }
 
     /// Mira qué marcos piden una tarjeta. No lleva ningún dato de ella.
-    public static func probeScript(forms: String) -> String { BrowseFill.walkScript(inPage(forms)) }
+    public static func probeScript(_ driver: BrowseFill.Driver = .browse, forms: String) -> String { BrowseFill.walkScript(inPage(forms), driver) }
 
     /// Rellena los marcos elegidos, cada uno con lo suyo. Si uno ha cambiado, para ahí.
-    public static func fillScript(_ plan: Plan, values: [String: String], forms: String) -> String {
+    public static func fillScript(_ driver: BrowseFill.Driver = .browse, plan: Plan, values: [String: String], forms: String) -> String {
         let targets: [[String: Any]] = plan.targets.map {
-            ["path": $0.frame.path, "origin": $0.frame.origin, "ancestors": $0.ancestors, "fields": $0.fields, "values": needed($0.fields, from: values)]
+            ["path": $0.frame.path, "id": $0.frame.id ?? "", "origin": $0.frame.origin, "ancestors": $0.ancestors, "fields": $0.fields, "values": needed($0.fields, from: values)]
         }
         let json = (try? JSONSerialization.data(withJSONObject: ["top": plan.topOrigin, "targets": targets], options: [.sortedKeys]))
             .map { String(decoding: $0, as: UTF8.self) } ?? "null"
         return #"""
         const inPage = \#(inPage(forms));
         const arg = \#(json);
+        \#(driver.prelude)
         const filled = [];
         for (const target of arg.targets) {
           try {
-            const top = await page.locator(":root").evaluate(() => location.origin, null, { timeout: 3000 });
+            const top = await run({ path: [] }, () => location.origin, null, 3000);
             if (top !== arg.top) return { hush: { filled, error: "changed" } };
-            let scope = page;
-            for (const i of target.path) scope = scope.frameLocator(`iframe >> nth=${i}`);
-            const result = await scope.locator(":root").evaluate(inPage, { origin: target.origin, ancestors: target.ancestors, fields: target.fields, values: target.values }, { timeout: 5000 });
+            const result = await run(target, inPage, { origin: target.origin, ancestors: target.ancestors, fields: target.fields, values: target.values }, 5000);
             if (result && Array.isArray(result.filled)) filled.push(...result.filled.filter((field) => target.fields.includes(field)));
             else return { hush: { filled, error: "changed" } };
           } catch (error) {
