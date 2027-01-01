@@ -139,7 +139,10 @@ enum Ardia {
         if checked.withLock({ $0.contains(identity) }) { return true }
         var code: SecStaticCode?
         var requirement: SecRequirement?
-        guard SecRequirementCreateWithString(signature as CFString, [], &requirement) == errSecSuccess,
+        // Los dos programas van firmados con su nombre: otro de Ardia no vale en su lugar.
+        let name = file.lastPathComponent
+        let rule = name.hasPrefix("ardia") && !name.contains(".") ? "\(signature) and identifier \"\(name)\"" : signature
+        guard SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess,
               SecStaticCodeCreateWithPath(file as CFURL, [], &code) == errSecSuccess, let code,
               SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSStrictValidate), requirement) == errSecSuccess else { return false }
         checked.withLock { _ = $0.insert(identity) }
