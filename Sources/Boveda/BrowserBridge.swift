@@ -221,7 +221,7 @@ final class BrowserBridge {
         }
     }
 
-    /// Desconecta los navegadores que llevan 30 días sin usar Hush. Si se indica uno, antes de apuntar que la está
+    /// Desconecta los navegadores que llevan 30 días sin usarse. Si se indica uno, antes de apuntar que se está
     /// usando se comprueba que no haya caducado.
     static func forgetUnused(using client: String? = nil) {
         let saved = paired

@@ -1,7 +1,9 @@
 import Foundation
 
-/// Navegadores emparejados con Hush y cuándo la usó cada uno por última vez.
-/// Los que llevan 30 días sin usarla se olvidan: para volver a entrar hay que emparejarlos de nuevo.
+/// Navegadores emparejados con Hush y cuándo se usó cada uno por última vez.
+/// Los que llevan 30 días sin usarse se olvidan: para volver a entrar hay que emparejarlos de nuevo.
+/// Basta con que el navegador esté abierto y su extensión hable con Hush, aunque no rellenes nada: uno que
+/// abres a diario con las sesiones ya iniciadas no debe desconectarse.
 public struct PairedBrowsers: Equatable {
     public static let unusedLimit: TimeInterval = 30 * 24 * 60 * 60
 
