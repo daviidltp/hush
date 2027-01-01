@@ -55,14 +55,14 @@ struct BrowserSettings: View {
                     .padding(.horizontal, 9).padding(.vertical, 8)
             }
 
-            SettingsSection("Navegadores conectados") {
-                if paired.isEmpty {
+            SettingsSection("Navegadores conectados", footer: "Los navegadores que llevan 30 días sin usarse se desconectan solos. Para volver a conectar uno, abre la extensión y pulsa «Conectar con Hush».") {
+                if paired.names.isEmpty {
                     SettingsRow("Ninguno todavía.")
                 }
-                ForEach(paired.keys.sorted(), id: \.self) { client in
-                    SettingsRow(verbatim: paired[client] ?? L("Navegador"), detail: L("Código \(BrowserBridge.code(for: client))")) {
+                ForEach(paired.names.keys.sorted(), id: \.self) { client in
+                    SettingsRow(verbatim: paired.names[client] ?? L("Navegador"), detail: L("Código \(BrowserBridge.code(for: client))")) {
                         Button("Desconectar") {
-                            BrowserBridge.paired[client] = nil
+                            BrowserBridge.paired.remove(client)
                             paired = BrowserBridge.paired
                         }
                         .buttonStyle(GButtonStyle(compact: true))
@@ -72,6 +72,7 @@ struct BrowserSettings: View {
         }
         .onAppear {
             BrowserBridge.shared.installHostManifests()
+            BrowserBridge.forgetUnused()
             paired = BrowserBridge.paired
             neverSites = Preferences.neverSaveSites
             disabledSites = Preferences.disabledSites

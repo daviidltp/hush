@@ -38,6 +38,7 @@ final class BrowserBridge {
     func start() {
         installExtensionFiles()
         installHostManifests()
+        Self.forgetUnused()
         listen()
     }
 
@@ -206,12 +207,28 @@ final class BrowserBridge {
 
     // MARK: Navegadores emparejados
 
-    nonisolated private static let pairedKey = "browserClients"
+    private static let pairedKey = "browserClients"
+    private static let lastUsedKey = "browserClientsLastUsed"
 
-    /// Navegadores aceptados: identificador de la extensión → nombre del navegador.
-    nonisolated static var paired: [String: String] {
-        get { UserDefaults.standard.dictionary(forKey: pairedKey) as? [String: String] ?? [:] }
-        set { UserDefaults.standard.set(newValue, forKey: pairedKey) }
+    static var paired: PairedBrowsers {
+        get {
+            PairedBrowsers(names: UserDefaults.standard.dictionary(forKey: pairedKey) as? [String: String] ?? [:],
+                           lastUsed: UserDefaults.standard.dictionary(forKey: lastUsedKey) as? [String: Date] ?? [:])
+        }
+        set {
+            UserDefaults.standard.set(newValue.names, forKey: pairedKey)
+            UserDefaults.standard.set(newValue.lastUsed, forKey: lastUsedKey)
+        }
+    }
+
+    /// Desconecta los navegadores que llevan 30 días sin usar Hush. Si se indica uno, antes de apuntar que la está
+    /// usando se comprueba que no haya caducado.
+    static func forgetUnused(using client: String? = nil) {
+        let saved = paired
+        var browsers = saved
+        browsers.removeUnused()
+        if let client { browsers.markUsed(client) }
+        if browsers != saved { paired = browsers }
     }
 
     /// Código corto que la extensión enseña igual, para comprobar que es ella la que pide permiso.
@@ -226,8 +243,9 @@ final class BrowserBridge {
         guard let type = message["type"] as? String, let client = message["client"] as? String, client.count >= 16 else {
             return ["error": "bad-request"]
         }
+        Self.forgetUnused(using: client)
         if type == "pair" { return await pair(client, browser: browser) }
-        guard Self.paired[client] != nil else { return ["error": "unpaired"] }
+        guard Self.paired.names[client] != nil else { return ["error": "unpaired"] }
         guard let model = AppModel.shared else { return ["error": "offline"] }
         if type == "unlock" {
             // Igual que «Desbloquear» en la barra de menús: pide la huella directamente y, si no hay
@@ -363,7 +381,7 @@ final class BrowserBridge {
     }
 
     private func pair(_ client: String, browser: String) async -> [String: Any] {
-        if Self.paired[client] != nil { return ["paired": true] }
+        if Self.paired.names[client] != nil { return ["paired": true] }
         guard !pairing.contains(client) else { return ["error": "pending"] }
         pairing.insert(client)
         defer { pairing.remove(client) }
@@ -374,7 +392,7 @@ final class BrowserBridge {
         alert.addButton(withTitle: L("Conectar"))
         alert.addButton(withTitle: L("No conectar"))
         guard alert.runModal() == .alertFirstButtonReturn else { return ["error": "denied"] }
-        Self.paired[client] = browser
+        Self.paired.add(client, name: browser)
         return ["paired": true]
     }
 
@@ -412,7 +430,7 @@ final class BrowserBridge {
     /// Una sola conexión, incluso si hay dos perfiles del mismo navegador. Nunca
     /// reenviar la petición tras una desconexión: los números de pestaña se reutilizan.
     func request(_ payload: [String: Any], at destination: AgentTabs.Destination) async -> [String: Any] {
-        guard Self.paired[destination.client] != nil, let browser = BridgeConnection.find(destination.connection)
+        guard Self.paired.names[destination.client] != nil, let browser = BridgeConnection.find(destination.connection)
         else { return ["error": "tab-unavailable"] }
         let request = UUID().uuidString
         return await withCheckedContinuation { continuation in
