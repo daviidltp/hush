@@ -493,6 +493,7 @@
   "Los agentes ya pueden ver este grupo": "Agents can now see this group",
   "Los agentes ya pueden verla": "Agents can now see it",
   "Los datos de Touch ID no son válidos. Escribe la contraseña maestra.": "The Touch ID data isn’t valid. Enter the master password.",
+  "Los navegadores que llevan 30 días sin usarse se desconectan solos. Para volver a conectar uno, abre la extensión y pulsa «Conectar con Hush».": "Browsers that go unused for 30 days disconnect on their own. To connect one again, open the extension and click “Connect to Hush”.",
   "MCP": "MCP",
   "MM/AA": "MM/YY",
   "Madrid": "London",
