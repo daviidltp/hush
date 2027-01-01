@@ -291,7 +291,7 @@ func explain(_ error: String) -> String {
     case "card-field-missing": return "That tab lacks a visible card number field. Go to the step of the checkout with the card form (choose \"Card\" if needed), then call hush_fill again."
     case let code where code.hasPrefix("wrong-card-frame-"): return "The card form is in a frame from \(code.dropFirst(17)), which is neither this website nor a payment provider Hush knows, so it did not fill it. The user has to type the card there."
     case "no-browse": return "Hush could not find or run the browse command. Install browse in its usual place (~/.local/bin). For a login, omit tab to reserve a Hush extension tab. Never use a DevTools page number as a browse tab."
-    case "no-ardia": return "Hush could not run the `ardia` command. It only runs the one that Ardia itself installs and signs: reinstall it from Ardia (Settings → Plugins → Command Line)."
+    case "missing-ardia": return "Hush could not run the `ardia` command. It only runs the one that Ardia itself installs and signs: reinstall it from Ardia (Settings → Plugins → Command Line)."
     case "bad-tab": return "Pass a tab from browse, a `tab-…` id from `ardia browse tab list` or the hush: tab from a reservation."
     case "tab-unavailable": return "The reserved tab is unavailable. Update or reload the Hush extension and check that it is paired and enabled in a regular browser context. Call hush_fill without tab to start again."
     case let code where code.hasPrefix("ardia-"): return "Ardia could not use that tab: \(code.dropFirst(6)). Nothing was filled. Check its `tab-…` id with `ardia browse tab list`; private windows do not work."

@@ -45,7 +45,7 @@ struct AgentPage: Sendable {
     /// Mira la pestaña con un script sin secretos. Si falla, el código lleva el error de la orden.
     func look(_ script: String) async -> Result<[BrowseFill.Frame], Failure> {
         let ardia = driver != .browse
-        guard let output = await run(script) else { return .failure(Failure(code: ardia ? "no-ardia" : "no-browse")) }
+        guard let output = await run(script) else { return .failure(Failure(code: ardia ? "missing-ardia" : "no-browse")) }
         guard let result = BrowseFill.result(in: output, from: driver) else {
             return .failure(Failure(code: (ardia ? "ardia-" : "browse-") + BrowseFill.errorLine(in: output, from: driver)))
         }
