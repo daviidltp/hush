@@ -780,7 +780,7 @@ private struct EntryRow: View {
     private var metaColor: Color { selected ? Theme.textSecondary : Theme.textTertiary }
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 10) {
             EntryIcon(entry: entry, size: 42)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 5) {
@@ -814,7 +814,7 @@ private struct EntryRow: View {
                     .lineLimit(1)
             }
             .layoutPriority(1)
-            Spacer(minLength: 12)
+            Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 3) {
                 Text(Self.host(entry.url))
                     .font(.ui(12))
@@ -823,8 +823,10 @@ private struct EntryRow: View {
                 Text(entry.modified.map(Self.relative) ?? "")
                     .font(.ui(11))
                     .foregroundStyle(metaColor)
+                    .lineLimit(1)
             }
-            .frame(maxWidth: 140, alignment: .trailing)
+            // El título tiene prioridad, pero la fecha necesita espacio incluso sin dominio.
+            .frame(minWidth: 76, maxWidth: 140, alignment: .trailing)
         }
         .padding(.horizontal, 12)
         .frame(minHeight: 68)
